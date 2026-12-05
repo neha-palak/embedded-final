@@ -1,0 +1,9 @@
+# Laptop (simulation)
+mujoco
+numpy
+matplotlib
+# ffmpeg (system package) is used by mission_sim.py to write videos
+
+# Jetson (robot) -- install there only
+# Jetson.GPIO   (usually preinstalled on JetPack)
+# smbus2        (PCA9685 servo board over I2C)
