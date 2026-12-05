@@ -1,9 +1,11 @@
-# Laptop (simulation)
+# Laptop (simulation) and robot
 mujoco
 numpy
 matplotlib
+opencv-python       # camera detector (on the Jetson, JetPack's own OpenCV also works)
 # ffmpeg (system package) is used by mission_sim.py to write videos
 
 # Jetson (robot) -- install there only
 # Jetson.GPIO   (usually preinstalled on JetPack)
 # smbus2        (PCA9685 servo board over I2C)
+# edge_impulse_linux  (voice: runs the Edge Impulse keyword model)
