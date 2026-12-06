@@ -28,8 +28,8 @@ def mission(target, seed=0, on_step=None, timeout=90):
     tracks = drive.Tracks(g)
     for w in ("robot", target):
         brain.hear(w)
-    joints = [data.actuator(n) for n in ("shoulder", "elbow", "f1")]
-    for a, v in zip(joints, (*arm.REST, arm_sim.CLAW_OPEN)):
+    joints = [data.actuator(n) for n in ("shoulder", "f1")]
+    for a, v in zip(joints, (arm.REST, arm_sim.CLAW_OPEN)):
         a.ctrl[:] = v
         data.joint(a.name).qpos[:] = v  # start already stowed
     data.joint("f-1").qpos[:] = arm_sim.CLAW_OPEN
@@ -45,7 +45,7 @@ def mission(target, seed=0, on_step=None, timeout=90):
                 state = brain.state
                 log.append((data.time, state))
             if state == "DONE":  # parked: reach for where the (smoothed) detector says the object is
-                keys = arm_sim.sim_keys(arm.plan(target, brain.dist))  # same plan the real Arm.pick plays
+                keys = arm_sim.sim_keys(arm.plan(target))  # same plan the real Arm.pick plays
                 keys[:, 0] += data.time
                 dx, dy = data.body(target).xpos[:2] - pose[:2]
                 ahead, side = dx * math.cos(th) + dy * math.sin(th), -dx * math.sin(th) + dy * math.cos(th)
@@ -57,7 +57,7 @@ def mission(target, seed=0, on_step=None, timeout=90):
         data.actuator("vx").ctrl[:], data.actuator("vy").ctrl[:] = v * math.cos(th), v * math.sin(th)
         data.actuator("vth").ctrl[:] = w
         if keys is not None:
-            for a, i in zip(joints, (1, 2, 3)):
+            for a, i in zip(joints, (1, 2)):
                 a.ctrl[:] = np.interp(data.time, keys[:, 0], keys[:, i])
             if data.time > keys[-1, 0]:
                 break

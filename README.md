@@ -5,7 +5,7 @@ searches with its camera, drives to the object, lines up and picks it up with a 
 (ball, cube or cylinder).
 
 Hardware: Jetson (main computer), tracked chassis with 2 TT motors on a DRV8833-style driver,
-3-servo arm (shoulder, elbow, claw) on a PCA9685 PWM board.
+arm of one 16 cm link on a shoulder servo plus a claw servo on a PCA9685 PWM board.
 
 Status, Monday bring-up checklist and open decisions: [docs/PLAN.md](docs/PLAN.md).
 
@@ -16,7 +16,7 @@ Status, Monday bring-up checklist and open decisions: [docs/PLAN.md](docs/PLAN.m
 | File | Runs on | What it does |
 |---|---|---|
 | `scripts/drive.py` | Jetson | Track motors: pin mapping, speed limit, STBY hardware stop. `python3 drive.py` = motor test |
-| `scripts/arm.py` | Jetson | DOF of the system, arm geometry and inverse kinematics, gripper grips indexed by shape, servo driver. `python3 arm.py` prints the DOF table |
+| `scripts/arm.py` | Jetson | DOF of the system, arm geometry (one-link shoulder swing), gripper grips indexed by shape, servo driver. `python3 arm.py` prints the DOF table |
 | `scripts/robot.py` | Jetson | Task logic: voice words → search → approach → park → settle → done |
 | `scripts/vision.py` | Jetson | Camera detector: learns each object's colour and size at calibration, returns bearing and distance |
 | `scripts/main.py` | Jetson | The robot: voice (or typed words) → camera → task logic → tracks, then the arm picks |

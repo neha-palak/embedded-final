@@ -77,7 +77,7 @@ def main():
             if state == "DONE":
                 tracks.stop()
                 print(f"picking {brain.target} at {brain.dist * 100:.1f} cm")
-                claw.pick(brain.target, brain.dist)  # ~6 s; holds the object afterwards
+                claw.pick(brain.target)  # ~6 s; holds the object afterwards
                 brain, state = Brain(), None
                 print("ready for the next command ('release' drops it)")
             time.sleep(max(0.0, 1 / HZ - (time.monotonic() - t0)))

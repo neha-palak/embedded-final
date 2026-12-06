@@ -31,25 +31,23 @@ for obj in ("ball", "cube", "cylinder"):
 # arm driver: IK lands where asked; every planned pose is inside the DOF limits (also at +-2 cm parking error)
 import math, arm, arm_sim
 from arm import GRIPS
-for r, z in ((0.12, 0.03), (0.15, 0.08)):
-    s, e = arm.ik(r, z)
-    assert abs(arm.UPPER * math.cos(s) + arm.REACH * math.cos(s + e) - r) < 1e-9
-    assert abs(arm.SHOULDER_H - arm.UPPER * math.sin(s) - arm.REACH * math.sin(s + e) - z) < 1e-9
+for z in (0.03, 0.08):
+    s = arm.shoulder_at(z)
+    assert abs(arm.SHOULDER_H - arm.REACH * math.sin(s) - z) < 1e-9
 for obj in GRIPS:
-    for err in (-0.02, 0, 0.02):
-        for _, s, e, c in arm.plan(obj, arm.stop_distance(obj) + err):
-            for j, v in (("shoulder", s), ("elbow", e), ("claw", c)):
-                lo, hi = arm.DOF[j][2]
-                assert lo <= math.degrees(v) <= hi, (obj, err, j, math.degrees(v))
+    for _, s, c in arm.plan(obj):
+        for j, v in (("shoulder", s), ("claw", c)):
+            lo, hi = arm.DOF[j][2]
+            assert lo <= math.degrees(v) <= hi, (obj, j, math.degrees(v))
 # servo output: pulses clamp to the joint range, shapes really index different grips
 assert arm.pulse_us("shoulder", -500) == arm.pulse_us("shoulder", arm.DOF["shoulder"][2][0])
-assert 500 <= arm.pulse_us("elbow", 90) <= 2500
+assert 500 <= arm.pulse_us("claw", 30) <= 2500
 pwm = arm.FakePCA(); a = arm.Arm(pwm); pulses = {}
 for obj in GRIPS:
     a.set(*arm.plan(obj)[4][1:])  # claw closed on the object
     pulses[obj] = dict(pwm.us)
 assert len({tuple(p.values()) for p in pulses.values()}) == 3  # three shapes, three different grips
-assert arm.at([(0, 0, 0, 0), (2, 2, 4, 6)], 1) == (1, 2, 3)
+assert arm.at([(0, 0, 0), (2, 2, 4)], 1) == (1, 2)
 # grasp: each shape's grip holds the object through the lift and a 2 s hold in MuJoCo
 for obj in GRIPS:
     assert arm_sim.run(obj)[0], obj
