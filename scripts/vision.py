@@ -1,13 +1,20 @@
-"""Camera detector: finds the named object by colour, returns (bearing, distance) for robot.py.
+"""Camera detector: finds the named object by SHAPE on a plain floor, returns (bearing, distance) for robot.py.
 
-python3 scripts/vision.py calibrate ball   # ball 30 cm in front of the camera, inside the box; press SPACE
-python3 scripts/vision.py                  # live view: every calibrated object with its bearing and distance
+python3 scripts/vision.py calibrate floor   # camera sees only bare floor; press SPACE (learns what "floor" looks like)
+python3 scripts/vision.py calibrate ball    # ball 30 cm in front of the camera, centred; press SPACE (then cube, cylinder)
+python3 scripts/vision.py                   # live view: every blob on the floor, what shape it looks like, and its numbers
 add `--camera csi` for a CSI ribbon camera on the Jetson (default: USB camera 0)
+add `--model best.pt` to use a trained YOLO model instead (training/): any colour, any floor; calibrate
+`calibrate <name>` per object (30 cm) as before, but no floor calibration is needed
 
-Calibration learns each object's colour (HSV range) and a size-to-distance constant from one view at a
-known distance, so no colour or focal length is hard-coded. Objects need clearly different colours.
-Distance comes from the object's HEIGHT in the image: a cube seen corner-on looks up to 41% wider, but
-no taller. Both windows need a display (a monitor on the Jetson, or run them on a laptop).
+Objects can be any colour. Anything that doesn't look like the floor is an object; its silhouette says which:
+  ball      round (fills ~79% of its bounding box), about as tall as wide
+  cube      square (fills ~100%), about as tall as wide
+  cylinder  upright rectangle (fills ~100%), clearly taller than wide
+Distance comes from the object's HEIGHT in the image (k learned at 30 cm). Needs a plain floor with no object
+the same colour as the floor, objects fully in view (blobs touching the image edge are skipped), and the
+camera tilted down so the top of the frame (HORIZON) is ignored. Thresholds below are tunable: the live
+view prints each blob's fill and height/width so you can see why one is called a ball or a cube.
 """
 import json, math, os, sys
 
@@ -17,7 +24,12 @@ import numpy as np
 CAL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vision_cal.json")
 HFOV = math.radians(62)  # camera's horizontal field of view (datasheet); only used for the bearing
 CAL_DIST = 0.30          # m: where the object sits during calibration
-MIN_AREA = 150           # px: smaller blobs are noise
+MIN_AREA = 400           # px: smaller blobs are noise
+HORIZON = 0.25           # top fraction of the frame ignored (walls, background)
+MIN_TOL = 12             # floor colour tolerance never below this (Lab units)
+RECT_FILL = 0.89         # fill (area / bounding box) above this = rectangle, below = round
+TALL = 1.3               # height / width above this = cylinder; between SQUARE and TALL = cube/ball
+SQUARE = (0.7, 1.3)      # height / width range of a ball or cube
 
 
 def open_camera(src="0"):
@@ -32,38 +44,50 @@ def open_camera(src="0"):
     return cam
 
 
-def mask_for(hsv, c):
-    lo, hi = np.array(c["lo"]), np.array(c["hi"])
-    if lo[0] <= hi[0]:
-        m = cv2.inRange(hsv, lo, hi)
-    else:  # hue wraps past 180 (reds)
-        m = cv2.inRange(hsv, lo, np.array([179, hi[1], hi[2]])) | cv2.inRange(hsv, np.array([0, lo[1], lo[2]]), hi)
-    return cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+def _lab_distance(frame, lab):
+    """How far each pixel is from the floor colour (Lab, brightness counted half so shadows don't read as objects)."""
+    px = cv2.cvtColor(cv2.GaussianBlur(frame, (7, 7), 0), cv2.COLOR_BGR2LAB).astype(np.float32) - np.array(lab, np.float32)
+    px[..., 0] *= 0.5
+    return np.sqrt((px ** 2).sum(axis=2))
 
 
-def blob(frame, c):
-    """Bounding box (x, y, w, h) of the biggest blob of this colour, or None."""
-    cnts, _ = cv2.findContours(mask_for(cv2.cvtColor(frame, cv2.COLOR_BGR2HSV), c),
-                               cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    cnts = [k for k in cnts if cv2.contourArea(k) >= MIN_AREA]
-    return cv2.boundingRect(max(cnts, key=cv2.contourArea)) if cnts else None
+def learn_floor(frame):
+    """Floor model from a frame of bare floor: its median Lab colour and a tolerance from how much it varies."""
+    lab = np.median(cv2.cvtColor(cv2.GaussianBlur(frame, (7, 7), 0), cv2.COLOR_BGR2LAB).reshape(-1, 3), axis=0)
+    below = _lab_distance(frame, lab)[int(frame.shape[0] * HORIZON):]
+    return {"lab": [float(v) for v in lab], "tol": max(MIN_TOL, float(np.percentile(below, 99)) * 1.5)}
 
 
-def learn(frame, box):
-    """Colour range + distance constant from an object filling `box` (x, y, w, h), CAL_DIST away."""
-    x, y, w, h = box
-    hsv = cv2.cvtColor(frame[y:y + h, x:x + w], cv2.COLOR_BGR2HSV).reshape(-1, 3).astype(int)
-    hue = hsv[:, 0]
-    shift = 90 if np.percentile(hue, 95) - np.percentile(hue, 5) > 90 else 0  # reds straddle 0/180
-    hs = (hue + shift) % 180
-    lo_h, hi_h = (np.percentile(hs, 5) - 8 - shift) % 180, (np.percentile(hs, 95) + 8 - shift) % 180
-    c = {"lo": [int(lo_h), max(0, int(np.percentile(hsv[:, 1], 5)) - 40), max(0, int(np.percentile(hsv[:, 2], 5)) - 60)],
-         "hi": [int(hi_h), 255, 255]}
-    found = blob(frame, c)
-    if not found:
-        return None
-    c["k"] = found[3] / frame.shape[0] * CAL_DIST  # (height as a fraction of the frame) x distance
-    return c
+# YOLO class name (as trained, see training/) -> the name the robot uses. Everything else the model sees is ignored.
+RUNTIME = {"Wire": "jumper", "Servo_Engine": "servo", "DC-Motor": "motor", "Ultrasonic_Sensor": "sensor"}
+CONF = 0.4  # YOLO detections below this confidence are ignored
+
+
+def load_yolo(path):
+    """Trained YOLO weights -> function(frame) -> [(robot name, confidence, (x, y, w, h))] for the RUNTIME classes."""
+    from ultralytics import YOLO  # pip install ultralytics (on the Jetson, JetPack's PyTorch wheel first)
+    model = YOLO(path)
+
+    def run(frame):
+        res = model.predict(frame, conf=CONF, verbose=False)[0]
+        out = []
+        for b in res.boxes:
+            name = RUNTIME.get(res.names[int(b.cls)])
+            if name:
+                x0, y0, x1, y1 = (int(v) for v in b.xyxy[0])
+                out.append((name, float(b.conf), (x0, y0, x1 - x0, y1 - y0)))
+        return out
+    return run
+
+
+def classify(w, h, area):
+    """'ball' / 'cube' / 'cylinder' / None from a blob's silhouette."""
+    fill, aspect = area / (w * h), h / w
+    if fill < RECT_FILL:
+        return "ball" if SQUARE[0] <= aspect <= SQUARE[1] and fill > 0.65 else None
+    if aspect >= TALL:
+        return "cylinder"
+    return "cube" if aspect >= SQUARE[0] else None
 
 
 class Detector:
@@ -72,49 +96,109 @@ class Detector:
             cal = json.load(open(CAL_FILE)) if os.path.exists(CAL_FILE) else {}
         self.cal = cal
 
+    def shapes(self):
+        return [s for s in self.cal if s != "floor"]
+
+    def blobs(self, frame):
+        """Every object-sized blob not touching the image edge: [(box, label or None, fill, height/width)]."""
+        if "floor" not in self.cal:
+            return []
+        H, W = frame.shape[:2]
+        f = self.cal["floor"]
+        mask = (_lab_distance(frame, f["lab"]) > f["tol"]).astype(np.uint8) * 255
+        mask[:int(H * HORIZON)] = 0
+        mask = cv2.morphologyEx(cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)),
+                                cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+        out = []
+        for k in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+            area = cv2.contourArea(k)
+            x, y, w, h = cv2.boundingRect(k)
+            if area < MIN_AREA or x <= 1 or y <= 1 or x + w >= W - 1 or y + h >= H - 1:
+                continue
+            out.append(((x, y, w, h), classify(w, h, area), area / (w * h), h / w))
+        return out
+
     def find(self, frame, shape):
-        """(bearing rad, +ve = left; distance m from the camera; box) or None."""
+        """(bearing rad, +ve = left; distance m from the camera; box) of the biggest blob shaped like `shape`, or None."""
         c = self.cal.get(shape)
-        b = blob(frame, c) if c else None
-        if not b:
+        mine = [b for b in self.blobs(frame) if b[1] == shape] if c else []
+        if not mine:
             return None
-        x, y, w, h = b
+        x, y, w, h = max(mine, key=lambda b: b[0][3])[0]
         focal = frame.shape[1] / 2 / math.tan(HFOV / 2)
         bearing = math.atan((frame.shape[1] / 2 - (x + w / 2)) / focal)
-        return bearing, c["k"] * frame.shape[0] / h, b
+        return bearing, c["k"] * frame.shape[0] / h, (x, y, w, h)
+
+    def learn_k(self, frame, shape):
+        """Distance constant from the blob nearest the centre of the frame, CAL_DIST away. False if no blob."""
+        H, W = frame.shape[:2]
+        blobs = self.blobs(frame)
+        if not blobs:
+            return False
+        (x, y, w, h), label, fill, aspect = min(blobs, key=lambda b: abs(b[0][0] + b[0][2] / 2 - W / 2))
+        if label != shape:
+            print(f"warning: that blob looks like {label} (fill {fill:.2f}, height/width {aspect:.2f}), not {shape}")
+        self.cal[shape] = {"k": h / H * CAL_DIST}
+        return True
+
+
+class YoloDetector(Detector):
+    """Same find / learn_k / draw as Detector, but blobs come from a trained model, not floor segmentation.
+    `model` is load_yolo(path) (or any function frame -> [(name, confidence, box)])."""
+    def __init__(self, model, cal=None):
+        super().__init__(cal)
+        self.model = model
+
+    def blobs(self, frame):
+        H, W = frame.shape[:2]
+        return [((x, y, w, h), name, conf, h / w) for name, conf, (x, y, w, h) in self.model(frame)
+                if x > 1 and y > 1 and x + w < W - 1 and y + h < H - 1]  # cut by the image edge: height is wrong
+
+
+def make_detector(model=None):
+    return YoloDetector(load_yolo(model)) if model else Detector()
+
+
+def draw(frame, det):
+    for (x, y, w, h), label, fill, aspect in det.blobs(frame):
+        cv2.rectangle(frame, (x, y), (x + w, y + h), (0, 255, 0) if label else (0, 0, 255), 2)
+        txt = f"{label or '?'} ({fill:.2f}, {aspect:.2f})"  # shape detector: fill, height/width; YOLO: confidence, height/width
+        if label in det.cal:
+            txt += f" {det.cal[label]['k'] * frame.shape[0] / h * 100:.0f} cm"
+        cv2.putText(frame, txt, (x, max(14, y - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 2)
 
 
 if __name__ == "__main__":
     src = sys.argv[sys.argv.index("--camera") + 1] if "--camera" in sys.argv else "0"
-    cam, det = open_camera(src), Detector()
-    shape = sys.argv[2] if sys.argv[1:2] == ["calibrate"] and len(sys.argv) > 2 else None
+    cam, det = open_camera(src), make_detector(sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else None)
+    target = sys.argv[2] if sys.argv[1:2] == ["calibrate"] and len(sys.argv) > 2 else None
     while True:
         ok, frame = cam.read()
         if not ok:
             sys.exit("no camera frame: check the camera and --camera")
-        H, W = frame.shape[:2]
-        if shape:
-            box = (W // 2 - W // 12, H // 2 - H // 12, W // 6, H // 6)  # sample inside the object only
-            cv2.rectangle(frame, box[:2], (box[0] + box[2], box[1] + box[3]), (255, 255, 255), 2)
-            cv2.putText(frame, f"{shape} {CAL_DIST * 100:.0f} cm away, fill the box, SPACE", (10, 30),
+        raw = frame.copy()
+        draw(frame, det)
+        if target == "floor":
+            cv2.putText(frame, "bare floor only in view, SPACE", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+        elif target:
+            cv2.putText(frame, f"{target} {CAL_DIST * 100:.0f} cm away, centred, SPACE", (10, 30),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
-        for name in det.cal:
-            hit = det.find(frame, name)
-            if hit:
-                b, d, (x, y, w, h) = hit
-                cv2.rectangle(frame, (x, y), (x + w, y + h), (0, 255, 0), 2)
-                cv2.putText(frame, f"{name} {math.degrees(b):+.0f} deg {d * 100:.1f} cm", (x, y - 6),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 2)
         cv2.imshow("vision", frame)
         key = cv2.waitKey(1) & 0xFF
         if key == ord("q"):
             break
-        if shape and key == ord(" "):
-            c = learn(frame, box)
-            if c:
-                det.cal[shape] = c
-                json.dump(det.cal, open(CAL_FILE, "w"), indent=1)
-                print(f"saved {shape}: {c}")
-                shape = None
+        if target and key == ord(" "):
+            if target == "floor":
+                det.cal["floor"] = learn_floor(raw)
+                done = True
+            elif "floor" not in det.cal and not isinstance(det, YoloDetector):
+                print("calibrate the floor first: python3 scripts/vision.py calibrate floor")
+                break
             else:
-                print("couldn't find it again: better light, or a plainer background")
+                done = det.learn_k(raw, target)
+            if done:
+                json.dump(det.cal, open(CAL_FILE, "w"), indent=1)
+                print(f"saved {target}: {det.cal[target]}")
+                target = None
+            else:
+                print("no object found: plainer floor, better light, or the object is touching the image edge")

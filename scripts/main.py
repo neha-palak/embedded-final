@@ -5,7 +5,7 @@ python3 scripts/main.py --voice model.eim    # Edge Impulse keyword model listen
 python3 scripts/main.py --camera csi         # CSI camera instead of USB camera 0
 Ctrl-C cuts the tracks (STBY low) and exits.
 
-Calibrate the camera first: python3 scripts/vision.py calibrate <object>, for each object.
+Calibrate the camera first: python3 scripts/vision.py calibrate floor, then calibrate <object> for each object.
 """
 import argparse, math, queue, sys, threading, time
 
@@ -46,6 +46,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--voice", help="Edge Impulse .eim model file; without it, type the words")
     ap.add_argument("--camera", default="0", help="USB camera index, or csi")
+    ap.add_argument("--model", help="trained YOLO weights (training/); without it, detect by shape on a plain floor")
     a = ap.parse_args()
 
     words = queue.Queue()
@@ -55,9 +56,9 @@ def main():
     tracks = drive.Tracks(drive.GPIO or drive.FakeGPIO())  # quiet fake off the Jetson
     claw = arm.Arm()
     claw.stow()
-    cam, det = vision.open_camera(a.camera), vision.Detector()
-    if not det.cal:
-        print("no camera calibration yet: run python3 scripts/vision.py calibrate <object>")
+    cam, det = vision.open_camera(a.camera), vision.make_detector(a.model)
+    if not det.shapes():
+        print("camera not calibrated: run python3 scripts/vision.py calibrate <object> for each (and calibrate floor first without --model)")
     brain, state = Brain(), None
     print("ready: say or type 'robot' then an object")
     try:

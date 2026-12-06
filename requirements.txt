@@ -5,6 +5,9 @@ matplotlib
 opencv-python       # camera detector (on the Jetson, JetPack's own OpenCV also works)
 # ffmpeg (system package) is used by mission_sim.py to write videos
 
+# YOLO detector (training on Colab; running it on the Jetson)
+# ultralytics
+
 # Jetson (robot) -- install there only
 # Jetson.GPIO   (usually preinstalled on JetPack)
 # smbus2        (PCA9685 servo board over I2C)

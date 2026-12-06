@@ -51,24 +51,43 @@ assert arm.at([(0, 0, 0), (2, 2, 4)], 1) == (1, 2)
 # grasp: each shape's grip holds the object through the lift and a 2 s hold in MuJoCo
 for obj in GRIPS:
     assert arm_sim.run(obj)[0], obj
-# camera detector on synthetic frames: learns a colour, distance scales with size, bearing sign, red hue wrap
+# camera detector on synthetic frames: floor learned, shape (not colour) names the object, distance scales
+# with size, bearing sign, objects touching the image edge skipped
 import numpy as np, cv2, vision, main
-def frame_with(colour, cx, cy, r, square=False):
-    f = np.full((480, 640, 3), 200, np.uint8)  # grey background
-    if square:
+def frame_with(kind, colour, cx, cy, r):
+    f = np.full((480, 640, 3), (150, 160, 155), np.uint8)  # plain floor
+    f = np.clip(f + np.random.default_rng(0).integers(-4, 5, f.shape), 0, 255).astype(np.uint8)  # floor speckle
+    if kind == "square":
         cv2.rectangle(f, (cx - r, cy - r), (cx + r, cy + r), colour, -1)
+    elif kind == "tall":
+        cv2.rectangle(f, (cx - r * 2 // 3, cy - r), (cx + r * 2 // 3, cy + r), colour, -1)  # 2:3 -> height/width 1.5
     else:
         cv2.circle(f, (cx, cy), r, colour, -1)
     return f
-orange, red = (0, 120, 255), (20, 20, 220)  # BGR
-cal = {"ball": vision.learn(frame_with(orange, 320, 240, 80), (300, 220, 40, 40)),
-       "cube": vision.learn(frame_with(red, 320, 240, 80, square=True), (300, 220, 40, 40))}
-det = vision.Detector(cal)
-b, d, _ = det.find(frame_with(orange, 320, 240, 40), "ball")  # half the size -> twice as far
+det = vision.Detector({"floor": vision.learn_floor(frame_with("none", (0, 0, 0), 0, 0, 0))})
+for shape, kind, colour in (("ball", "circle", (0, 120, 255)), ("cube", "square", (0, 120, 255)), ("cylinder", "tall", (0, 120, 255))):
+    assert det.learn_k(frame_with(kind, colour, 320, 300, 60), shape), shape  # same colour for all: shape decides
+b, d, _ = det.find(frame_with("circle", (200, 50, 50), 320, 300, 30), "ball")  # half the size -> twice as far, any colour
 assert abs(d - 2 * vision.CAL_DIST) < 0.02 and abs(b) < 0.01, (b, d)
-assert det.find(frame_with(orange, 100, 240, 60), "ball")[0] > 0  # left of centre -> +ve bearing
-assert det.find(frame_with(orange, 320, 240, 60), "cube") is None  # orange isn't the red cube
-assert abs(det.find(frame_with(red, 320, 240, 80, square=True), "cube")[1] - vision.CAL_DIST) < 0.01
+assert det.find(frame_with("circle", (0, 120, 255), 100, 300, 60), "ball")[0] > 0  # left of centre -> +ve bearing
+for kind, shape in (("circle", "ball"), ("square", "cube"), ("tall", "cylinder")):
+    for other in ("ball", "cube", "cylinder"):
+        hit = det.find(frame_with(kind, (60, 200, 60), 320, 300, 60), other)
+        assert (hit is not None) == (other == shape), (kind, other)  # only the matching shape name finds it
+assert abs(det.find(frame_with("square", (30, 30, 200), 320, 300, 60), "cube")[1] - vision.CAL_DIST) < 0.01
+assert det.find(frame_with("circle", (0, 120, 255), 580, 300, 60), "ball") is None  # cut by the image edge: skipped
+# YOLO detector wrapper (fake model, no weights needed): finds by class name, ignores other classes, same distance maths
+scene = {"boxes": [("servo", 0.9, (300, 200, 40, 40)), ("buzzer", 0.9, (100, 200, 40, 40))]}
+yd = vision.YoloDetector(lambda frame: [o for o in scene["boxes"] if o[0] in ("servo", "motor", "jumper", "sensor")])
+blank = np.zeros((480, 640, 3), np.uint8)
+assert yd.learn_k(blank, "servo")  # servo box is 40 px tall at CAL_DIST
+scene["boxes"] = [("servo", 0.9, (300, 220, 20, 20))]  # half as tall -> twice as far, dead ahead
+b, d, _ = yd.find(blank, "servo")
+assert abs(d - 2 * vision.CAL_DIST) < 1e-6 and abs(b) < 0.02, (b, d)
+assert yd.find(blank, "motor") is None
+scene["boxes"] = [("servo", 0.9, (0, 220, 40, 40))]  # touches the image edge: skipped
+assert yd.find(blank, "servo") is None
+assert vision.RUNTIME["Wire"] == "jumper"
 b, d = main.to_chassis(0.0, 0.2)
 assert abs(d - (0.2 + main.CAM_X)) < 1e-9 and b == 0  # camera ahead of centre adds its offset
 # full mission in MuJoCo: search, drive, park, pick. Ball only tolerates +-5 mm of distance error,

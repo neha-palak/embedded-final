@@ -16,3 +16,6 @@ docs/
 CLAUDE.md
 model_images/
 Trainable_IoT_Dataset/
+training/data/
+training/runs/
+*.pt
