@@ -5,7 +5,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, "scripts"), os.path.join(HERE, "simulations")]
 
 import drive, sim
-from robot import Brain
+from robot import Brain, OBJECTS
 
 # pin mapping: forward = dir LOW, duty = speed; reverse = dir HIGH, duty inverted; capped
 assert drive.to_pins(0) == (0, 0)
@@ -25,7 +25,7 @@ b.hear("robot"); b.hear("ball"); assert (b.state, b.target) == ("SEARCH", "ball"
 b.hear("stop"); assert b.state == "IDLE" and b.step(None) == (0, 0)
 
 # end to end: every object reached in most random layouts
-for obj in ("ball", "cube", "cylinder"):
+for obj in OBJECTS:
     wins = sum(sim.run(obj, s)[0] for s in range(50))
     assert wins >= 45, (obj, wins)
 # arm driver: IK lands where asked; every planned pose is inside the DOF limits (also at +-2 cm parking error)
@@ -46,7 +46,7 @@ pwm = arm.FakePCA(); a = arm.Arm(pwm); pulses = {}
 for obj in GRIPS:
     a.set(*arm.plan(obj)[4][1:])  # claw closed on the object
     pulses[obj] = dict(pwm.us)
-assert len({tuple(p.values()) for p in pulses.values()}) == 3  # three shapes, three different grips
+assert len({tuple(p.values()) for p in pulses.values()}) == len(GRIPS)  # every shape gets its own grip
 assert arm.at([(0, 0, 0), (2, 2, 4)], 1) == (1, 2)
 # grasp: each shape's grip holds the object through the lift and a 2 s hold in MuJoCo
 for obj in GRIPS:

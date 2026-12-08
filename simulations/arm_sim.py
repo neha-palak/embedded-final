@@ -23,11 +23,16 @@ DECK = 0.055      # chassis height, measured (CAD mesh drawn 53 mm); deck plate 
 POD_Z, POD_HALF, END_R = 0.033, 0.0654, 0.0262  # pod centre height, straight half-length, track path radius
 CLAW_OPEN = math.radians(40)  # each finger, from parallel, when the claw is open (closure 0)
 
-# name: (MJCF geom, centre height). Grip height, aim and closure per shape live in arm.GRIPS.
+# name: (MJCF geom, centre height, mass kg). Grip height, aim and closure per shape live in arm.GRIPS.
+# Lab parts are standard sizes (x toward the robot, y across the claw): SG90 22.5x12.2x22.7 mm, 9 g;
+# TT gear motor 70x22x18 mm, 30 g; HC-SR04 45x20x15 mm, 9 g (board and transducers as one box).
 SHAPES = {
-    "ball":     ('type="sphere" size="0.025"', 0.025),
-    "cube":     ('type="box" size="0.02 0.02 0.02"', 0.020),
-    "cylinder": ('type="cylinder" size="0.02 0.03"', 0.030),
+    "ball":     ('type="sphere" size="0.025"', 0.025, 0.03),
+    "cube":     ('type="box" size="0.02 0.02 0.02"', 0.020, 0.03),
+    "cylinder": ('type="cylinder" size="0.02 0.03"', 0.030, 0.03),
+    "servo":    ('type="box" size="0.01125 0.0061 0.01135"', 0.01135, 0.009),
+    "motor":    ('type="box" size="0.035 0.011 0.009"', 0.009, 0.03),
+    "sensor":   ('type="box" size="0.0225 0.01 0.0075"', 0.0075, 0.009),
 }
 
 
@@ -82,7 +87,7 @@ def build(objects, mobile=False):
     """objects: {shape: (x, y)}. mobile: base gets x/y/heading joints driven by velocity actuators
     (the tracks' commanded motion; treads themselves aren't simulated)."""
     objs = "".join(f'<body name="{n}" pos="{x:.4f} {y:.4f} {SHAPES[n][1]}"><freejoint/>'
-                   f'<geom {SHAPES[n][0]} mass="0.03" rgba="0.9 0.5 0.1 1"/></body>' for n, (x, y) in objects.items())
+                   f'<geom {SHAPES[n][0]} mass="{SHAPES[n][2]}" rgba="0.9 0.5 0.1 1"/></body>' for n, (x, y) in objects.items())
     joints = ('<joint name="bx" type="slide" axis="1 0 0"/><joint name="by" type="slide" axis="0 1 0"/>'
               '<joint name="bth" axis="0 0 1"/>') if mobile else ""
     motors = ('<velocity name="vx" joint="bx" kv="200"/><velocity name="vy" joint="by" kv="200"/>'
@@ -172,8 +177,8 @@ if __name__ == "__main__":
     import matplotlib.pyplot as plt
     cam = mujoco.MjvCamera()
     cam.lookat[:], cam.distance, cam.azimuth, cam.elevation = (0.1, 0, 0.07), 0.5, 230, -15
-    fig, axs = plt.subplots(1, 3, figsize=(13, 3.6))
-    for ax, name in zip(axs, SHAPES):
+    fig, axs = plt.subplots(2, 3, figsize=(13, 7.2))
+    for ax, name in zip(axs.flat, SHAPES):
         _, model, data = run(name)
         r = mujoco.Renderer(model, 360, 480)
         r.update_scene(data, cam); ax.imshow(r.render())

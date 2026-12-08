@@ -56,6 +56,9 @@ GRIPS = {
                      why="flat faces, most forgiving (holds about -20..+20 mm of parking)"),
     "cylinder": dict(height=0.045, aim=-0.0125, close=55,
                      why="grip near the top so the claw body clears it (holds about -15..+15 mm)"),
+    "servo":    dict(height=0.0165, aim=-0.015, close=65, why="SG90 standing on its base, gripped across its 12 mm width (holds about -10..+10 mm)"),
+    "motor":    dict(height=0.0165, aim=-0.0175, close=60, why="TT gear motor lying with its long axis toward the robot (holds about -32..+32 mm)"),
+    "sensor":   dict(height=0.0165, aim=-0.015, close=55, why="HC-SR04 lying flat, gripped across its 20 mm width (holds about -20..+20 mm)"),
 }
 
 

@@ -2,7 +2,7 @@
 
 Embedded systems final project. On a wake word plus an object name ("robot, cube"), a tracked robot
 searches with its camera, drives to the object, lines up and picks it up with a grip chosen for its shape
-(ball, cube or cylinder).
+(ball, cube, cylinder, or the lab parts: servo, DC motor, ultrasonic sensor).
 
 Hardware: Jetson (main computer), tracked chassis with 2 TT motors on a DRV8833-style driver,
 arm of one 16 cm link on a shoulder servo plus a claw servo on a PCA9685 PWM board.

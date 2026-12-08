@@ -10,7 +10,7 @@ import math
 import arm
 
 WAKE = "robot"
-OBJECTS = ("ball", "cube", "cylinder")
+OBJECTS = tuple(arm.GRIPS)
 ALIGN = 0.05        # rad: the arm can't turn, so the object must be dead ahead (~1 cm off at 20 cm) before picking
 SETTLE_READS = 10  # readings averaged while parked (0.5 s at 20 Hz) before the arm moves
 LOST_LIMIT = 20    # steps without a detection before going back to searching

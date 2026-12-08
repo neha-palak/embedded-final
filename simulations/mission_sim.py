@@ -17,7 +17,8 @@ import arm, arm_sim, drive, sim
 from robot import Brain, OBJECTS
 
 # robot starts at 0,0 facing +x; all objects outside the camera's 60 deg view, so it has to search
-LAYOUT = {"ball": (0.5, 0.55), "cube": (0.6, -0.65), "cylinder": (-0.45, 0.6)}
+LAYOUT = {"ball": (0.5, 0.55), "cube": (0.6, -0.65), "cylinder": (-0.45, 0.6),
+          "servo": (-0.6, -0.5), "motor": (0.1, 0.95), "sensor": (-0.95, 0.05)}
 CTRL_EVERY = round(sim.DT / 0.002)  # brain at 20 Hz, physics at 500 Hz
 
 
