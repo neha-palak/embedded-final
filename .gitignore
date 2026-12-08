@@ -11,9 +11,9 @@ simulations/outputs/
 ProtoTank - Accessories*/
 Tank Prototype v1*/
 *.HEIC
-Handoff*.pdf
-docs/
-CLAUDE.md
+# Handoff*.pdf
+# docs/
+# CLAUDE.md
 model_images/
 Trainable_IoT_Dataset/
 training/data/
