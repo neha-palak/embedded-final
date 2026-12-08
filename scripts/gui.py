@@ -27,6 +27,7 @@ class Panel:
         self.claw.stow()
         self.cam, self.det = vision.open_camera(camera), vision.make_detector(model)
         self.shoulder_var, self.claw_var = tk.DoubleVar(value=math.degrees(arm.REST)), tk.DoubleVar(value=0)
+        self.roll_var = tk.DoubleVar(value=math.degrees(arm.ROLL_HOLD))
         self.speed = tk.DoubleVar(value=0.5)
         self.build()
         for k in KEYS:
@@ -61,18 +62,22 @@ class Panel:
         lo, hi = arm.DOF["shoulder"][2]
         tk.Scale(a, variable=self.shoulder_var, from_=lo, to=hi, orient="horizontal", length=240, label="shoulder (deg, +ve = down)",
                  command=lambda _: self.move()).grid(row=0, column=0, columnspan=3)
+        lo, hi = arm.DOF["wrist_roll"][2]
+        tk.Scale(a, variable=self.roll_var, from_=lo, to=hi, orient="horizontal", length=240, label="wrist roll (deg)",
+                 command=lambda _: self.move()).grid(row=1, column=0, columnspan=3)
         lo, hi = arm.DOF["claw"][2]
         tk.Scale(a, variable=self.claw_var, from_=lo, to=hi, orient="horizontal", length=240, label="claw (deg closed)",
-                 command=lambda _: self.move()).grid(row=1, column=0, columnspan=3)
-        tk.Button(a, text="Stow / open claw", command=self.stow).grid(row=2, column=0, columnspan=3, sticky="ew")
+                 command=lambda _: self.move()).grid(row=2, column=0, columnspan=3)
+        tk.Button(a, text="Stow / open claw", command=self.stow).grid(row=3, column=0, columnspan=3, sticky="ew")
         for i, shape in enumerate(arm.GRIPS):
-            tk.Button(a, text=f"Pick {shape}", command=lambda s=shape: self.pick(s)).grid(row=3, column=i)
+            tk.Button(a, text=f"Pick {shape}", command=lambda s=shape: self.pick(s)).grid(row=4 + i // 3, column=i % 3)
 
     # --- drive: sent every 50 ms, so anything that stops the events stops the tracks
     def drive_tick(self):
         if self.pick_done:
             _, s, c = arm.plan(self.pick_done)[-1]
             self.shoulder_var.set(math.degrees(s)); self.claw_var.set(math.degrees(c))
+            self.roll_var.set(math.degrees(arm.ROLL_HOLD))
             self.pick_done, self.picking = None, False
         now = time.monotonic()
         on = {k for k, t in self.held.items() if now - t < HOLD_S}
@@ -88,11 +93,13 @@ class Panel:
     # --- arm
     def move(self):
         if not self.picking:
-            self.claw.set(math.radians(self.shoulder_var.get()), math.radians(self.claw_var.get()))
+            self.claw.set(math.radians(self.shoulder_var.get()), math.radians(self.claw_var.get()),
+                          math.radians(self.roll_var.get()))
 
     def stow(self):
         if not self.picking:
             self.shoulder_var.set(math.degrees(arm.REST)); self.claw_var.set(0)
+            self.roll_var.set(math.degrees(arm.ROLL_HOLD))
             self.claw.stow()
 
     def pick(self, shape):

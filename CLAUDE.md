@@ -6,26 +6,39 @@ Read `docs/PLAN.md` first: status, Monday–Thursday schedule, values still to m
 ## Situation
 - Software was finished over the weekend of Dec 5–6, 2026. Mon–Wed Dec 7–9: assembly, wiring, calibration and real runs.
   Thu Dec 10: demo and presentation. Work now is hardware bring-up and tuning, not new features.
-- Hardware: Jetson (Orin Nano assumed), tracked chassis with 2 TT motors on a DRV8833-style driver (pins in `scripts/drive.py`),
-  3 servos on a PCA9685 (shoulder = the only arm joint, a rigid 16 cm link; claw on servo 3; servo 2 rolls the claw and is unused) over I2C (assumed, not yet confirmed), USB or CSI camera.
+- Hardware: Jetson Orin Nano Developer Kit (confirmed Dec 8), tracked chassis with 2 TT motors on a TB6612 driver (pins in `scripts/drive.py`),
+  3 servos straight on the Jetson's PWM pins (no PCA9685 on the robot; `arm.JetsonServos`). The arm is 2 DOF: shoulder pitch (servo 1, a rigid 16 cm link) and wrist roll (servo 2, turns the claw about the arm,
+  360 deg, held at `arm.ROLL_HOLD` during picks); claw on servo 3. USB or CSI camera. MPU-6050 on I2C bus 7 (0x68), unused.
 - Professor's two explicit asks: a gripper driver indexed by shape (`arm.GRIPS`, `Arm.pick`) and the system's DOF defined
   (`arm.DOF`, printed by `python3 scripts/arm.py`). Not reinforcement learning.
 
-## What exists (as of Dec 7)
+## What exists (as of Dec 8)
 - Objects: ball, cube, cylinder, plus the lab parts servo (SG90), motor (TT gear motor), sensor (HC-SR04), all with grips in `arm.GRIPS`,
   sized in `arm_sim.SHAPES` (standard sizes, not measured) and picked in sim. Jumper wires are recognise-only: too thin for the claw
   (lowest grip is about 1.55 cm, the +30 deg shoulder limit). `robot.OBJECTS` follows `arm.GRIPS`.
 - Vision: default is shape-on-floor (`vision.py calibrate floor`, then `calibrate <name>`; any object colour). `--model best.pt` uses
   YOLOv8n instead (no floor calibration); `vision.RUNTIME` maps YOLO classes (Wire, Servo_Engine, DC-Motor, Ultrasonic_Sensor) to
   robot names. Detection must be calibrated per part at 30 cm on the mounted camera.
-- `scripts/gui.py`: manual drive/arm/camera panel; the first thing to run on the real robot.
+  On the Jetson, YOLO runs only under `~/envs/robot/bin/python` (venv with system packages; CUDA torch 2.15 copied from
+  `~/vla_env` as in `~/setup_vla_env.sh`, ultralytics with torch/numpy pinned, pip OpenCV removed so the GStreamer one is used).
+  GPU: about 21 ms/frame. `best.pt` lives in the repo root (copied from the Mac). Camera: USB ZEB-PURE PLUS on /dev/video0.
+  System `python3` has no torch; it still runs everything else, including `test_robot.py`.
+- `scripts/gui.py`: manual drive/arm/camera panel. Over SSH without a display: `scripts/arrows.py` (tracks only)
+  and `scripts/keydrive.py` (autonomy with arrow-key override).
+- Pins (Dec 9): shoulder servo 15, wrist roll servo 32, claw servo 33 (hardware PWM, 200 Hz; shoulder moved off 33 on Dec 9,
+  it wouldn't move there, only on 15; the claw does work on 33, so most likely the shoulder's old jumper); track speed AIN1/BIN1 on 16/18 (software PWM), direction 29/31, STBY 7. The Orin Nano header has only 3 hardware PWM pins (15, 32, 33)
+  and none of them goes below ~195 Hz, so servos get 200 Hz pulses (`arm.SERVO_HZ`) and the tracks use `drive.SoftPWM`.
+  Pinmux: `hardware/motor_drv8833.dts`, installed by `sudo hardware/install_motor_overlay.sh` + reboot (not `jetson-io.py`).
+  Never `GPIO.setup()` a pin before `GPIO.PWM()` on it (Jetson.GPIO then closes a shared fd → EBADF in `cleanup()`).
+  `scripts/servo15.py` tests one servo on pin 15 (or `--pin 32` / `--pin 33`).
 - `training/`: `merge.py` (Roboflow YOLO exports + `"my_photos:5"` repeats), `train.py`, `gpu_job.sh` (PBS job on the university cluster:
   `ssh hpc`, project in `~/emb_yolo`, venv `~/envs/yolo`, queue `gpu`). First model trained (mAP50 0.93 on bench photos).
   `best.pt`, datasets and runs are git-ignored. Next accuracy step: 40-60 photos per part from the robot's own camera, retrain.
 - Not built: placing. After a pick the robot just holds the object (`release` drops it where it is). Idea in `docs/PLAN.md` (Open
   decisions): carry it to a printed ArUco sign, lower it and let go.
-- `docs/HARDWARE_SETUP.pdf`: how to connect the Jetson, base, arm and camera to the code. `diagram.png`: the runtime flow.
-- Sim videos named `*_1dof` are the current one-link arm; unsuffixed `mission_*` / `arm_sim.png` are the old two-link arm (kept).
+- `docs/HARDWARE_SETUP.pdf`: how to connect the Jetson, base, arm and camera to the code (outdated: pre-Dec 8 pinout with a
+  PCA9685; the pins above are current). `diagram.png`: the runtime flow.
+- Sim videos named `*_1dof` are the current one-link arm (wrist roll isn't simulated: picks hold it fixed); unsuffixed `mission_*` / `arm_sim.png` are the old two-link arm (kept).
 
 ## Rules for this repo
 - `scripts/` is the robot code; `simulations/` runs that same code. One source of truth: arm geometry, limits and grips live
@@ -33,8 +46,8 @@ Read `docs/PLAN.md` first: status, Monday–Thursday schedule, values still to m
 - Run `python3 test_robot.py` after any change (about a minute). It checks pins, voice parsing, DOF limits, vision, grasps and
   full MuJoCo missions.
 - After changing arm measurements: update `scripts/arm.py`, run `python3 simulations/arm_sim.py`, then `test_robot.py`.
-- Sim outputs go to `simulations/outputs/` (git-ignored). Downloads, the handoff PDF and photos in the repo root are
-  git-ignored on purpose.
+- Sim outputs go to `simulations/outputs/` (git-ignored). Downloads and photos in the repo root are git-ignored on
+  purpose; the handoff PDF is committed under `docs/` (its ignore rule was turned off on Dec 8).
 - If `docs/PLAN.md` changes, regenerate `docs/PLAN.pdf` (Markdown → HTML → headless Chrome print).
 - Never commit or push without the user saying so.
 - Treat the user's name, email and project details as private; don't put them in requests to outside services.

@@ -1,14 +1,16 @@
 """Arm + gripper driver (runs on the Jetson): the system's DOF, arm geometry, shape-indexed grips, servo output.
 
 python3 arm.py             # print the DOF table and the grip for each shape
+python3 arm.py test        # servo test: each joint in turn, slowly, printing what should happen
 python3 arm.py pick cube   # run a pick on the servos (off the Jetson it prints the pulses instead)
 
-Servos hang off a PCA9685 16-channel PWM board on the Jetson's I2C: header pins 3 (SDA) and 5 (SCL),
-bus 7 on an Orin Nano dev kit (check with `i2cdetect -y -r 7`; the board answers at 0x40).
-If an ESP32 drives the servos instead, only the PCA9685 class changes.
+Servos (Dec 8 wiring): straight on the Jetson's three hardware PWM header pins, shoulder 15, wrist roll 32, claw 33
+(JetsonServos; needs hardware/motor_drv8833.dts installed). Those PWM blocks can't run slower than ~195 Hz, so the
+pulses repeat at 200 Hz instead of 50; position depends only on the pulse width. A PCA9685 board on I2C (pins 3/5,
+bus 7, address 0x40) is still supported and used first if one answers. Off the Jetson the pulses are printed.
 
 Measured (Dec 6, photos IMG_8585/8586): the arm is one rigid 16 cm link that swings from straight up to
-about 30 deg below level, plus the claw. Pivot height/position and the claw's finger lengths are still guesses;
+about 30 deg below level, plus a wrist that rolls the claw (servo 2, turns 360 deg) and the claw. Pivot height/position and the claw's finger lengths are still guesses;
 after measuring, update them, run `python3 arm_sim.py` and `python3 test_robot.py`.
 """
 import math, sys, time
@@ -20,21 +22,25 @@ DOF = {
                      "drive forward / back"),
     "base_turn":    ("same 2 motors, opposite directions", "planar, skid-steer", (-3.2, 3.2), "rad/s",
                      "turn on the spot"),
-    "shoulder":     ("servo 1, PCA9685 ch 0", "revolute, pitch", (-90, 30), "deg",
+    "shoulder":     ("servo 1, Jetson pin 15", "revolute, pitch", (-90, 30), "deg",
                      "swing the whole arm: -90 = straight up, 0 = level, 30 = max down (photo 8586)"),
-    "claw":         ("servo 3, PCA9685 ch 2", "revolute -> 2 geared fingers", (0, 70), "deg closed",
+    "wrist_roll":   ("servo 2, Jetson pin 32", "revolute, roll about the arm", (-180, 180), "deg",
+                     "turn the claw about the arm's axis: 0 = fingers as in the sim; held at ROLL_HOLD during picks"),
+    "claw":         ("servo 3, Jetson pin 33", "revolute -> 2 geared fingers", (0, 70), "deg closed",
                      "open / close the gripper"),
 }
 DOF_NOTES = """\
 - Base: its pose has 3 DOF (x, y, heading) but only 2 are controlled (forward speed, turn rate).
   Tracks can't slide sideways (non-holonomic), so a sideways error is fixed by turning and driving.
-- Arm: 1 DOF, a rigid 16 cm link pitching in the vertical plane through the robot's centreline. Height
-  and reach are tied together: the claw reaches the floor at one distance only, so the BASE does the
-  reaching (parks at stop_distance) and the arm just swings down. Claw tilt = shoulder angle.
-- Servo 2 (PCA9685 ch 1, between the shoulder and the claw) is not used: it rolls the claw about the arm.
+- Arm: 2 DOF.
+  - Shoulder pitch: a rigid 16 cm link swinging in the vertical plane through the robot's centreline.
+    Height and reach are tied together: the claw reaches the floor at one distance only, so the BASE does
+    the reaching (parks at stop_distance) and the arm just swings down. Claw tilt = shoulder angle.
+  - Wrist roll: servo 2 turns the claw about the arm's own axis (up to 360 deg). It changes which way the
+    fingers close, not where the claw is, so it doesn't add reach. Picks hold it at ROLL_HOLD.
 - No arm yaw: the base turn points the arm, so the object must be dead ahead before a pick.
 - Gripper: 1 DOF, both fingers geared to one servo.
-- Total: 4 actuated DOF (2 motors + shoulder + claw): 2 move the base, 1 swings the arm, 1 grips."""
+- Total: 5 actuated DOF (2 motors + shoulder + wrist roll + claw): 2 move the base, 2 move the arm, 1 grips."""
 
 # ---------------- Geometry (m) ----------------
 SHOULDER_X, SHOULDER_H = 0.08, 0.085  # pivot: ahead of the chassis centre (guess), above the floor (deck 5.5 cm + bracket, guess)
@@ -101,11 +107,15 @@ def at(keys, t):
 
 
 # ---------------- Servo output ----------------
-CHANNEL = {"shoulder": 0, "claw": 2}  # ch 1 (wrist roll servo) unused
-# servo angle (0-180) = offset + sign * joint angle (deg). Calibration knobs: set on Monday by commanding
-# each joint to 0 and adjusting until it's level / straight / open.
-CAL = {"shoulder": (120, 1), "claw": (20, 1)}
-PULSE_US = (500, 2500)  # pulse at servo 0 and 180 deg; check the servo's datasheet
+CHANNEL = {"shoulder": 0, "wrist_roll": 1, "claw": 2}  # output channel per joint (PCA9685 channel numbers)
+PIN = {0: 15, 1: 32, 2: 33}  # channel -> Jetson header pin when the servos are wired straight to the Jetson
+SERVO_HZ = 200  # Jetson PWM pins can't go below ~195 Hz
+# servo angle = offset + sign * joint angle (deg). Calibration knobs: command each joint to 0 and adjust
+# until the shoulder is level, the claw open and the fingers close the way they do in the sim (roll).
+CAL = {"shoulder": (120, 1), "wrist_roll": (180, 1), "claw": (20, 1)}
+SPAN = {"shoulder": 180, "wrist_roll": 360, "claw": 180}  # servo degrees from PULSE_US[0] to PULSE_US[1]
+ROLL_HOLD = 0.0  # wrist roll (rad) for driving and every pick: the fingers' orientation the grips were tuned for
+PULSE_US = (500, 2500)  # pulse at each servo's 0 deg and SPAN; check the servo's datasheet
 OSC_HZ = 25e6  # PCA9685 clock. Many boards run a few % fast (~26-27 MHz): scope the pulse and adjust
 
 
@@ -113,8 +123,9 @@ def pulse_us(joint, deg):
     """Joint angle (deg) -> servo pulse (us), clamped to the joint's DOF range."""
     lo, hi = DOF[joint][2]
     off, sign = CAL[joint]
+    span = SPAN[joint]
     servo = off + sign * max(lo, min(hi, deg))
-    return PULSE_US[0] + (PULSE_US[1] - PULSE_US[0]) * max(0.0, min(180.0, servo)) / 180
+    return PULSE_US[0] + (PULSE_US[1] - PULSE_US[0]) * max(0.0, min(span, servo)) / span
 
 
 class PCA9685:
@@ -130,6 +141,28 @@ class PCA9685:
         off = round(us * 4096 * self.hz / 1e6)
         self.bus.write_i2c_block_data(self.addr, 0x06 + 4 * ch, [0, 0, off & 0xFF, off >> 8])
 
+    def off(self, ch):
+        """No pulse at all (full-OFF bit): the servo goes limp."""
+        self.bus.write_i2c_block_data(self.addr, 0x06 + 4 * ch, [0, 0, 0, 0x10])
+
+
+class JetsonServos:
+    """Servos on the Jetson's hardware PWM pins (PIN), same interface as PCA9685. A pin sends no pulse until set."""
+    def __init__(self, pins=PIN, hz=SERVO_HZ):
+        import Jetson.GPIO as GPIO  # ImportError off the Jetson
+        GPIO.setwarnings(False)
+        GPIO.setmode(GPIO.BOARD)
+        self.period_us = 1e6 / hz
+        self.pwm = {ch: GPIO.PWM(pin, hz) for ch, pin in pins.items()}  # no GPIO.setup() first (see drive.py)
+        for p in self.pwm.values():
+            p.start(0)
+
+    def set_us(self, ch, us):
+        self.pwm[ch].ChangeDutyCycle(100 * us / self.period_us)
+
+    def off(self, ch):
+        self.pwm[ch].ChangeDutyCycle(0)
+
 
 class FakePCA:
     """Stands in off the Jetson: remembers (and optionally prints) the last pulse per channel."""
@@ -141,19 +174,28 @@ class FakePCA:
             print(f"[pwm] ch {ch}: {us:.0f} us")
         self.us[ch] = us
 
+    def off(self, ch):
+        if self.verbose:
+            print(f"[pwm] ch {ch}: off")
+        self.us.pop(ch, None)
+
 
 class Arm:
     def __init__(self, pwm=None):
         if pwm is None:
-            try:
-                pwm = PCA9685()
-            except (ImportError, OSError):
+            for out in (PCA9685, JetsonServos):  # a PCA9685 board if one answers, else the Jetson's PWM pins
+                try:
+                    pwm = out()
+                    break
+                except (ImportError, OSError):
+                    pass
+            else:
                 pwm = FakePCA(verbose=True)
         self.pwm = pwm
 
-    def set(self, shoulder, closure):
-        """Joint targets in rad."""
-        for joint, v in zip(CHANNEL, (shoulder, closure)):
+    def set(self, shoulder, closure, roll=ROLL_HOLD):
+        """Joint targets in rad. Pick plans leave roll at ROLL_HOLD."""
+        for joint, v in (("shoulder", shoulder), ("wrist_roll", roll), ("claw", closure)):
             self.pwm.set_us(CHANNEL[joint], pulse_us(joint, math.degrees(v)))
 
     def run(self, keys, hz=50):
@@ -172,7 +214,45 @@ class Arm:
         self.run(plan(shape))
 
 
+BACKEND_MSG = {"PCA9685": "servos on the PCA9685 board: they will move",
+               "JetsonServos": "servos on Jetson pins 15 (shoulder), 32 (wrist roll), 33 (claw): they will move",
+               "FakePCA": "no servo output found (not on the Jetson?): printing pulses only"}
+
+
+def test(a):
+    """Servo test, like `python3 drive.py` for the tracks: each joint moves on its own, slowly, and the line
+    printed first says what you should see. Angles are small so a wrong CAL can't drive anything into a stop."""
+    rest, hold = math.degrees(REST), math.degrees(ROLL_HOLD)
+    pose = [rest, 0.0, hold]  # shoulder, claw closure, roll (deg)
+
+    def go(what, shoulder=None, claw=None, roll=None, secs=1.5):
+        print(what)
+        start, end = list(pose), [v if v is not None else p for v, p in zip((shoulder, claw, roll), pose)]
+        n = int(secs * 50)
+        for i in range(1, n + 1):  # 50 Hz ramp: servos jump at full speed if sent one big step
+            s, c, r = (p0 + (p1 - p0) * i / n for p0, p1 in zip(start, end))
+            a.set(math.radians(s), math.radians(c), math.radians(r))
+            time.sleep(0.02)
+        pose[:] = end
+        time.sleep(1.0)
+
+    print(BACKEND_MSG[type(a.pwm).__name__])
+    print("stow: arm straight up, claw open (first command: each servo jumps here from wherever it is)")
+    a.stow(); time.sleep(2)
+    go("claw closes halfway (35 deg)", claw=35)
+    go("claw opens", claw=0)
+    go("wrist roll turns 45 deg one way", roll=hold + 45)
+    go("wrist roll turns 45 deg the other way", roll=hold - 45, secs=3)
+    go("wrist roll back to the middle (if it never stopped turning: continuous-rotation servo, tell Claude)", roll=hold)
+    go("shoulder swings forward/down to level (0 deg)", shoulder=0, secs=3)
+    go("shoulder back up to stow", shoulder=rest, secs=3)
+    print("done: arm stowed, servos still holding. Every move as described? Then run `python3 arm.py pick cube`")
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["test"]:
+        test(Arm())
+        sys.exit()
     if sys.argv[1:2] == ["pick"]:
         Arm().pick(sys.argv[2] if len(sys.argv) > 2 else "cube")
         sys.exit()

@@ -1,0 +1,88 @@
+/*
+ * Pinmux for the TB6612 track driver and the three arm servos (Dec 8: servos moved onto the hardware PWM pins).
+ * Replaces /boot/motor_gpio.dtbo (old L298N car: it muxed 32/33 as plain GPIO, so PWM never reached them).
+ *
+ *   pin 15  shoulder servo    PWM  (pwm1, 3280000.pwm)
+ *   pin 32  wrist roll servo  PWM  (pwm7, 32e0000.pwm)
+ *   pin 33  claw servo        PWM  (pwm5, 32c0000.pwm)    all three: no slower than ~195 Hz, servos run at 200 Hz
+ *   pin 16  AIN1  GPIO  left speed (software PWM in drive.py; default mux is spi3)
+ *   pin 18  BIN1  GPIO  right speed (software PWM in drive.py; default mux is spi3)
+ *   pin 29  AIN2  GPIO  left direction
+ *   pin 31  BIN2  GPIO  right direction
+ *   pin 7   STBY  GPIO  driver enable (default mux is aud_mclk)
+ *
+ * Properties mirror what /opt/nvidia/jetson-io writes: nvidia,gpio-mode is the SFSEL bit
+ * (1 = special function, 0 = GPIO); PWM pins use function "gp" (see the hdr40 dtbo, pin-group pwm5/pwm7).
+ * Install: hardware/install_motor_overlay.sh
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+    overlay-name = "Tracks and arm servos";
+    jetson-header-name = "Jetson 40pin Header";
+    compatible = "nvidia,p3768-0000+p3767-0005", "nvidia,p3768-0000+p3767-0000", "nvidia,tegra234";
+
+    fragment@0 {
+        target = <&pinmux>;
+        __overlay__ {
+            pinctrl-names = "default";
+            pinctrl-0 = <&jetson_io_pinmux>;
+
+            jetson_io_pinmux: exp-header-pinmux {
+                hdr40-pin15 {
+                    nvidia,pins = "soc_gpio39_pn1";
+                    nvidia,function = "gp";
+                    nvidia,pin-group = "pwm1";
+                    nvidia,tristate = <0x0>;
+                    nvidia,enable-input = <0x0>;
+                    nvidia,gpio-mode = <0x1>;
+                };
+                hdr40-pin32 {
+                    nvidia,pins = "soc_gpio19_pg6";
+                    nvidia,function = "gp";
+                    nvidia,tristate = <0x0>;
+                    nvidia,enable-input = <0x0>;
+                    nvidia,gpio-mode = <0x1>;
+                };
+                hdr40-pin33 {
+                    nvidia,pins = "soc_gpio21_ph0";
+                    nvidia,function = "gp";
+                    nvidia,tristate = <0x0>;
+                    nvidia,enable-input = <0x0>;
+                    nvidia,gpio-mode = <0x1>;
+                };
+                hdr40-pin16 {
+                    nvidia,pins = "spi3_cs1_py4";
+                    nvidia,tristate = <0x0>;
+                    nvidia,enable-input = <0x1>;
+                    nvidia,gpio-mode = <0x0>;
+                };
+                hdr40-pin18 {
+                    nvidia,pins = "spi3_cs0_py3";
+                    nvidia,tristate = <0x0>;
+                    nvidia,enable-input = <0x1>;
+                    nvidia,gpio-mode = <0x0>;
+                };
+                hdr40-pin29 {
+                    nvidia,pins = "soc_gpio32_pq5";
+                    nvidia,tristate = <0x0>;
+                    nvidia,enable-input = <0x1>;
+                    nvidia,gpio-mode = <0x0>;
+                };
+                hdr40-pin31 {
+                    nvidia,pins = "soc_gpio33_pq6";
+                    nvidia,tristate = <0x0>;
+                    nvidia,enable-input = <0x1>;
+                    nvidia,gpio-mode = <0x0>;
+                };
+                hdr40-pin7 {
+                    nvidia,pins = "soc_gpio59_pac6";
+                    nvidia,tristate = <0x0>;
+                    nvidia,enable-input = <0x1>;
+                    nvidia,gpio-mode = <0x0>;
+                };
+            };
+        };
+    };
+};

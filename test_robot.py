@@ -18,6 +18,19 @@ g = drive.FakeGPIO(); t = drive.Tracks(g); t.set(1, 1)
 assert sim.track_speed(g, drive.LEFT_PWM, drive.LEFT_DIR) > 0
 t.set(-1, -1); assert sim.track_speed(g, drive.LEFT_PWM, drive.LEFT_DIR) < 0
 t.estop(); assert sim.track_speed(g, drive.LEFT_PWM, drive.LEFT_DIR) == 0
+# track speed pins are plain GPIO (16, 18), servos have the hardware PWM pins (15, 32, 33): no pin used twice
+import time, arm
+used = [drive.LEFT_PWM, drive.LEFT_DIR, drive.RIGHT_PWM, drive.RIGHT_DIR, drive.STBY] + list(arm.PIN.values())
+assert len(used) == len(set(used)) and set(arm.PIN.values()) == {15, 32, 33}
+# software PWM on a fake pin: 0% stays low, 100% stays high, 50% toggles
+for duty, seen_ok in ((0, {0}), (100, {1}), (50, {0, 1})):
+    fg = drive.FakeGPIO(); sp = drive.SoftPWM(fg, (16,), 100); sp.channel(16).ChangeDutyCycle(duty)
+    time.sleep(0.03)  # let one cycle pass
+    seen = set(); t_end = time.monotonic() + 0.15
+    while time.monotonic() < t_end:
+        seen.add(fg.level[16]); time.sleep(0.0007)
+    sp.close()
+    assert seen == seen_ok, (duty, seen)
 
 # voice: object word only counts after the wake word; "stop" resets
 b = Brain(); b.hear("ball"); assert b.state == "IDLE"
@@ -42,11 +55,13 @@ for obj in GRIPS:
 # servo output: pulses clamp to the joint range, shapes really index different grips
 assert arm.pulse_us("shoulder", -500) == arm.pulse_us("shoulder", arm.DOF["shoulder"][2][0])
 assert 500 <= arm.pulse_us("claw", 30) <= 2500
+assert arm.pulse_us("wrist_roll", -180) == 500 and arm.pulse_us("wrist_roll", 180) == 2500  # 360 deg servo span
 pwm = arm.FakePCA(); a = arm.Arm(pwm); pulses = {}
 for obj in GRIPS:
     a.set(*arm.plan(obj)[4][1:])  # claw closed on the object
     pulses[obj] = dict(pwm.us)
 assert len({tuple(p.values()) for p in pulses.values()}) == len(GRIPS)  # every shape gets its own grip
+assert {p[arm.CHANNEL["wrist_roll"]] for p in pulses.values()} == {arm.pulse_us("wrist_roll", math.degrees(arm.ROLL_HOLD))}
 assert arm.at([(0, 0, 0), (2, 2, 4)], 1) == (1, 2)
 # grasp: each shape's grip holds the object through the lift and a 2 s hold in MuJoCo
 for obj in GRIPS:

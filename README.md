@@ -4,8 +4,11 @@ Embedded systems final project. On a wake word plus an object name ("robot, cube
 searches with its camera, drives to the object, lines up and picks it up with a grip chosen for its shape
 (ball, cube, cylinder, or the lab parts: servo, DC motor, ultrasonic sensor).
 
-Hardware: Jetson (main computer), tracked chassis with 2 TT motors on a DRV8833-style driver,
-arm of one 16 cm link on a shoulder servo plus a claw servo on a PCA9685 PWM board.
+Hardware: Jetson Orin Nano (main computer), tracked chassis with 2 TT motors on a TB6612 driver, a 2-DOF arm
+(16 cm link on a shoulder servo, wrist roll servo) and a claw servo, all three servos on the Jetson's PWM pins.
+
+Jetson header pins (since Dec 8): shoulder 15, wrist roll 32, claw 33 (hardware PWM, 200 Hz); track speed 16 / 18
+(software PWM), track direction 29 / 31, STBY 7; MPU-6050 on I2C 3 / 5 (not used by the code).
 
 Status, Monday bring-up checklist and open decisions: [docs/PLAN.md](docs/PLAN.md).
 
@@ -16,9 +19,13 @@ Status, Monday bring-up checklist and open decisions: [docs/PLAN.md](docs/PLAN.m
 | File | Runs on | What it does |
 |---|---|---|
 | `scripts/drive.py` | Jetson | Track motors: pin mapping, speed limit, STBY hardware stop. `python3 drive.py` = motor test |
-| `scripts/gui.py` | Jetson | Manual control panel (tkinter): drive with W/A/S/D, arm and claw sliders, Stow / Pick buttons, live camera with detections, e-stop. `python3 scripts/gui.py` |
+| `scripts/arrows.py` | Jetson | Minimal drive test over SSH: arrow keys drive the tracks while held, space stops, + / − speed, q quits |
+| `scripts/armkeys.py` | Jetson | Arm test over SSH: arrows move shoulder / wrist roll, o / c the claw, 1-6 run a full pick, x goes limp; shows each joint's angle and pulse for setting `CAL` |
+| `scripts/keydrive.py` | Jetson | Autonomy in a terminal with keyboard override: 1 2 3 find and pick ball / cube / cylinder, arrows take over while held, space stops, r releases |
+| `hardware/motor_drv8833.dts`, `hardware/install_motor_overlay.sh` | Jetson | Device-tree overlay: pins 15/32/33 as PWM for the servos, 16/18/29/31/7 as GPIO for the track driver; the script compiles it, installs it in `/boot` and swaps it into `extlinux.conf` (run with sudo, reboot) |
+| `scripts/gui.py` | Jetson | Manual control panel (tkinter): drive with W/A/S/D, shoulder, wrist roll and claw sliders, Stow / Pick buttons, live camera with detections, e-stop. `python3 scripts/gui.py` |
 | `training/merge.py`, `training/train.py` | laptop / Colab | Merge YOLO-format datasets by class name (Trainable IoT + DC Motor + your own photos), fine-tune YOLOv8n; `scripts/vision.py --model best.pt` then detects with it |
-| `scripts/arm.py` | Jetson | DOF of the system, arm geometry (one-link shoulder swing), gripper grips indexed by shape, servo driver. `python3 arm.py` prints the DOF table |
+| `scripts/arm.py` | Jetson | DOF of the system, arm geometry (2 DOF: shoulder swing + wrist roll), gripper grips indexed by shape, servo driver. `python3 arm.py` prints the DOF table, `arm.py test` moves each servo in turn |
 | `scripts/robot.py` | Jetson | Task logic: voice words → search → approach → park → settle → done |
 | `scripts/vision.py` | Jetson | Camera detector: finds objects of any colour on a plain floor and names them by silhouette (ball round, cube square, cylinder tall); size at 30 cm gives distance; returns bearing and distance |
 | `scripts/main.py` | Jetson | The robot: voice (or typed words) → camera → task logic → tracks, then the arm picks |
@@ -40,8 +47,14 @@ python3 scripts/vision.py calibrate floor      # bare floor in view, once; then:
 python3 scripts/vision.py calibrate ball       # object centred 30 cm away, once per object
 python3 scripts/main.py                        # run the robot; type the words until the voice model exists
 python3 scripts/main.py --voice model.eim      # with the Edge Impulse keyword model
+~/envs/robot/bin/python scripts/vision.py --model best.pt   # YOLO on the Jetson: needs the ~/envs/robot venv (CUDA torch)
 python3 scripts/arm.py                         # DOF table and per-shape grips
 python3 scripts/drive.py                       # motor test (on the Jetson; prints pin writes elsewhere)
+sudo hardware/install_motor_overlay.sh         # once per Jetson: PWM pinmux for the tracks, then reboot
+python3 scripts/arrows.py                      # drive the tracks with the arrow keys (works over SSH)
+python3 scripts/arm.py test                    # servo test: claw, wrist roll, shoulder in turn, slowly
+python3 scripts/armkeys.py                     # move each arm joint from the keyboard (works over SSH)
+python3 scripts/keydrive.py --camera csi       # autonomy plus arrow-key override in a terminal
 python3 simulations/sim.py --trials 200        # 2D: search and parking success rate
 python3 simulations/arm_sim.py                 # MuJoCo: grasp sweep, saves outputs/arm_sim.png
 python3 simulations/mission_sim.py cube        # MuJoCo: full mission, saves outputs/mission_cube.mp4

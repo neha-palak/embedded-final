@@ -118,10 +118,11 @@ class Detector:
             out.append(((x, y, w, h), classify(w, h, area), area / (w * h), h / w))
         return out
 
-    def find(self, frame, shape):
-        """(bearing rad, +ve = left; distance m from the camera; box) of the biggest blob shaped like `shape`, or None."""
+    def find(self, frame, shape, blobs=None):
+        """(bearing rad, +ve = left; distance m from the camera; box) of the biggest blob shaped like `shape`, or None.
+        blobs: this frame's self.blobs(frame), if already computed (saves a second YOLO run)."""
         c = self.cal.get(shape)
-        mine = [b for b in self.blobs(frame) if b[1] == shape] if c else []
+        mine = [b for b in (self.blobs(frame) if blobs is None else blobs) if b[1] == shape] if c else []
         if not mine:
             return None
         x, y, w, h = max(mine, key=lambda b: b[0][3])[0]
@@ -129,16 +130,26 @@ class Detector:
         bearing = math.atan((frame.shape[1] / 2 - (x + w / 2)) / focal)
         return bearing, c["k"] * frame.shape[0] / h, (x, y, w, h)
 
-    def learn_k(self, frame, shape):
-        """Distance constant from the blob nearest the centre of the frame, CAL_DIST away. False if no blob."""
-        H, W = frame.shape[:2]
-        blobs = self.blobs(frame)
-        if not blobs:
+    def learn_k(self, frames, shape):
+        """Distance constant from the blob nearest the centre, CAL_DIST away: the median box height over `frames`
+        (one frame or a list; boxes jitter a few % per frame). False if no frame had a blob."""
+        frames = frames if isinstance(frames, list) else [frames]
+        hs, labels = [], set()
+        for frame in frames:
+            H, W = frame.shape[:2]
+            blobs = self.blobs(frame)
+            if blobs:
+                (x, y, w, h), label, fill, aspect = min(blobs, key=lambda b: abs(b[0][0] + b[0][2] / 2 - W / 2))
+                hs.append(h / H); labels.add(label)
+        if not hs:
             return False
-        (x, y, w, h), label, fill, aspect = min(blobs, key=lambda b: abs(b[0][0] + b[0][2] / 2 - W / 2))
-        if label != shape:
-            print(f"warning: that blob looks like {label} (fill {fill:.2f}, height/width {aspect:.2f}), not {shape}")
-        self.cal[shape] = {"k": h / H * CAL_DIST}
+        if labels != {shape}:
+            print(f"warning: the centre blob was labelled {sorted(map(str, labels))}, not only {shape}")
+        hs.sort()
+        med = hs[len(hs) // 2]
+        if len(hs) > 1:
+            print(f"box height over {len(hs)} frames: {hs[0] * H:.0f}-{hs[-1] * H:.0f} px, median {med * H:.0f} px")
+        self.cal[shape] = {"k": med * CAL_DIST}
         return True
 
 
@@ -159,8 +170,8 @@ def make_detector(model=None):
     return YoloDetector(load_yolo(model)) if model else Detector()
 
 
-def draw(frame, det):
-    for (x, y, w, h), label, fill, aspect in det.blobs(frame):
+def draw(frame, det, blobs=None):
+    for (x, y, w, h), label, fill, aspect in det.blobs(frame) if blobs is None else blobs:
         cv2.rectangle(frame, (x, y), (x + w, y + h), (0, 255, 0) if label else (0, 0, 255), 2)
         txt = f"{label or '?'} ({fill:.2f}, {aspect:.2f})"  # shape detector: fill, height/width; YOLO: confidence, height/width
         if label in det.cal:
@@ -195,7 +206,8 @@ if __name__ == "__main__":
                 print("calibrate the floor first: python3 scripts/vision.py calibrate floor")
                 break
             else:
-                done = det.learn_k(raw, target)
+                frames = [raw] + [f for ok, f in (cam.read() for _ in range(14)) if ok]  # ~0.5 s: hold still
+                done = det.learn_k(frames, target)
             if done:
                 json.dump(det.cal, open(CAL_FILE, "w"), indent=1)
                 print(f"saved {target}: {det.cal[target]}")
