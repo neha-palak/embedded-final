@@ -10,7 +10,7 @@ Hardware: Jetson Orin Nano (main computer), tracked chassis with 2 TT motors on 
 Jetson header pins (since Dec 8): shoulder 15, wrist roll 32, claw 33 (hardware PWM, 200 Hz); track speed 16 / 18
 (software PWM), track direction 29 / 31, STBY 7; MPU-6050 on I2C 3 / 5 (not used by the code).
 
-Status, Monday bring-up checklist and open decisions: [docs/PLAN.md](docs/PLAN.md).
+What's left before the demo: [docs/TODO.md](docs/TODO.md). Original plan, measurements and open decisions: [docs/PLAN.md](docs/PLAN.md).
 
 ## Files
 
@@ -20,6 +20,7 @@ Status, Monday bring-up checklist and open decisions: [docs/PLAN.md](docs/PLAN.m
 |---|---|---|
 | `scripts/drive.py` | Jetson | Track motors: pin mapping, speed limit, STBY hardware stop. `python3 drive.py` = motor test |
 | `scripts/arrows.py` | Jetson | Minimal drive test over SSH: arrow keys drive the tracks while held, space stops, + / − speed, q quits |
+| `scripts/servo15.py` | Jetson | One servo on one PWM pin: `servo15.py` (pin 15), `--pin 32` / `--pin 33`, `claw` (open, close 30 deg, open), or a pulse in us to hold, for finding calibration values |
 | `scripts/armkeys.py` | Jetson | Arm test over SSH: arrows move shoulder / wrist roll, o / c the claw, 1-6 run a full pick, x goes limp; shows each joint's angle and pulse for setting `CAL` |
 | `scripts/keydrive.py` | Jetson | Autonomy in a terminal with keyboard override: 1 2 3 find and pick ball / cube / cylinder, arrows take over while held, space stops, r releases |
 | `hardware/motor_drv8833.dts`, `hardware/install_motor_overlay.sh` | Jetson | Device-tree overlay: pins 15/32/33 as PWM for the servos, 16/18/29/31/7 as GPIO for the track driver; the script compiles it, installs it in `/boot` and swaps it into `extlinux.conf` (run with sudo, reboot) |

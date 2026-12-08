@@ -1,6 +1,7 @@
 # Voice-controlled pick-and-place robot (embedded systems final project)
 
-Read `docs/PLAN.md` first: status, Monday–Thursday schedule, values still to measure, sim findings, open decisions.
+Read `docs/TODO.md` first: what's left before the demo, in priority order (kept current; tick items as they're done).
+`docs/PLAN.md`: original schedule, values still to measure, sim findings, open decisions.
 `README.md` lists every file and how to run it.
 
 ## Situation
@@ -12,7 +13,7 @@ Read `docs/PLAN.md` first: status, Monday–Thursday schedule, values still to m
 - Professor's two explicit asks: a gripper driver indexed by shape (`arm.GRIPS`, `Arm.pick`) and the system's DOF defined
   (`arm.DOF`, printed by `python3 scripts/arm.py`). Not reinforcement learning.
 
-## What exists (as of Dec 8)
+## What exists (as of Dec 9)
 - Objects: ball, cube, cylinder, plus the lab parts servo (SG90), motor (TT gear motor), sensor (HC-SR04), all with grips in `arm.GRIPS`,
   sized in `arm_sim.SHAPES` (standard sizes, not measured) and picked in sim. Jumper wires are recognise-only: too thin for the claw
   (lowest grip is about 1.55 cm, the +30 deg shoulder limit). `robot.OBJECTS` follows `arm.GRIPS`.
@@ -23,6 +24,21 @@ Read `docs/PLAN.md` first: status, Monday–Thursday schedule, values still to m
   `~/vla_env` as in `~/setup_vla_env.sh`, ultralytics with torch/numpy pinned, pip OpenCV removed so the GStreamer one is used).
   GPU: about 21 ms/frame. `best.pt` lives in the repo root (copied from the Mac). Camera: USB ZEB-PURE PLUS on /dev/video0.
   System `python3` has no torch; it still runs everything else, including `test_robot.py`.
+- Status Dec 9 (night): every link ran on the Jetson. Tracks drove on the old pins (32/33), not yet on 16/18 (tracks not
+  fitted). Shoulder moves on 15, claw on 33 (wrist on 32 untested). USB camera + YOLO detect on the GPU. Bench run of
+  `main.py` (target `motor`, motor slid toward the lens by hand, since the base can't move yet) went SEARCH → APPROACH →
+  SETTLE → DONE → "picking motor at 21.0 cm", but the servos made no sound: open issue #1 in `docs/TODO.md`.
+- `main.py` opens a camera window when there's a display (`--no-view` turns it off): detections in green, the chased
+  target in yellow, state and target distance / bearing from the chassis centre. Words are typed in the terminal.
+- Calibration (`vision.py calibrate <part>`): object exactly 30 cm (`CAL_DIST`) from the lens, green box with the right
+  name, then SPACE (q only quits). Saves the median box height of 15 frames to `scripts/vision_cal.json` (committed;
+  redo per camera). Motor stop distance is 21.8 cm from the chassis centre = about 12 cm from the lens with `CAM_X` 0.10.
+- Detection weaknesses: the model confuses the HC-SR04's back with the motor and the motor with the sensor; motor
+  detection flickers beyond ~40 cm. Fix planned: retrain with robot-camera photos (`docs/TODO.md` section 5).
+- Camera: USB ZEB-PURE PLUS now; a Raspberry Pi camera (CSI, `--camera csi`) replaces it on Dec 10. JetPack's
+  nvarguscamerasrc and the IMX219 overlay are in place (v2 works; HQ / IMX477 needs the overlay swapped; v3 / IMX708 unsupported).
+- Power: "system throttled due to overcurrent" pop-ups (oc3 counter in /sys/class/hwmon/hwmon4). Jetson runs from its
+  adapter in 15 W mode; suspect servos on the Jetson's 5 V pin, unconfirmed.
 - `scripts/gui.py`: manual drive/arm/camera panel. Over SSH without a display: `scripts/arrows.py` (tracks only)
   and `scripts/keydrive.py` (autonomy with arrow-key override).
 - Pins (Dec 9): shoulder servo 15, wrist roll servo 32, claw servo 33 (hardware PWM, 200 Hz; shoulder moved off 33 on Dec 9,
