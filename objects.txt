@@ -1,0 +1,13 @@
+
+1. Breadboard
+2. Button
+3. Joystick module — call it joystick
+4. Lcd
+5. Led
+6. Led matrix
+7. Number led
+8. Remote
+9. Resistor pack — call it resistor
+10. Step motor/ tt motor — call it motor
+11. Sensor
+12. Jumpers
