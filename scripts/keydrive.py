@@ -2,7 +2,7 @@
 
 python3 scripts/keydrive.py                  # manual only until you pick a target
 python3 scripts/keydrive.py --target cube    # starts searching for the cube straight away
-python3 scripts/keydrive.py --camera csi     # CSI camera instead of USB camera 0
+python3 scripts/keydrive.py --camera 0       # USB camera 0 instead of the Pi CSI camera
 
   arrows    drive by hand: overrides the autonomy while held; it takes over again HOLD_S after you let go
   1 2 3     go find and pick: ball, cube, cylinder
@@ -47,7 +47,7 @@ def status(mode, brain, speed):
 def run():
     ap = argparse.ArgumentParser()
     ap.add_argument("--target", choices=OBJECTS, help="start searching for this object right away")
-    ap.add_argument("--camera", default="0", help="USB camera index, or csi")
+    ap.add_argument("--camera", default="csi", help="csi (Pi camera, default) or a USB camera index")
     ap.add_argument("--model", help="trained YOLO weights; without it, detect by shape on a plain floor")
     a = ap.parse_args()
 

@@ -2,7 +2,7 @@
 
 python3 scripts/main.py                      # type the words (robot, cube, stop, release) instead of speaking
 python3 scripts/main.py --voice model.eim    # Edge Impulse keyword model listening on the mic
-python3 scripts/main.py --camera csi         # CSI camera instead of USB camera 0
+python3 scripts/main.py --camera 0           # USB camera 0 instead of the Pi CSI camera
 python3 scripts/main.py --no-view            # no camera window (it opens by default when there's a display)
 Ctrl-C (or q in the camera window) cuts the tracks (STBY low) and exits.
 The camera window shows every detection (green), the target being chased (yellow), the robot's state, and the target's
@@ -66,7 +66,7 @@ def show(frame, det, blobs, brain, hit):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--voice", help="Edge Impulse .eim model file; without it, type the words")
-    ap.add_argument("--camera", default="0", help="USB camera index, or csi")
+    ap.add_argument("--camera", default="csi", help="csi (Pi camera, default) or a USB camera index")
     ap.add_argument("--no-view", action="store_true", help="no camera window")
     ap.add_argument("--model", help="trained YOLO weights (training/); without it, detect by shape on a plain floor")
     a = ap.parse_args()

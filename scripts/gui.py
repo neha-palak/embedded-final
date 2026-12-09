@@ -1,7 +1,7 @@
 """Manual control panel: drive the tracks, move the arm and claw, watch the camera with detections.
 
 python3 scripts/gui.py                 # on the Jetson (needs a display); off the Jetson it drives fakes and prints
-python3 scripts/gui.py --camera csi    # CSI camera instead of USB camera 0
+python3 scripts/gui.py --camera 0      # USB camera 0 instead of the Pi CSI camera
 python3 scripts/gui.py --model best.pt # detect with a trained YOLO model
 
 Drive: hold W/A/S/D or the arrow buttons (release = stop; a lost key release also stops it within 0.25 s).
@@ -143,7 +143,7 @@ class Panel:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--camera", default="0", help="USB camera index, or csi")
+    ap.add_argument("--camera", default="csi", help="csi (Pi camera, default) or a USB camera index")
     ap.add_argument("--model", help="trained YOLO weights (training/); without it, detect by shape")
     ap.add_argument("--smoke", action="store_true", help=argparse.SUPPRESS)  # open, run 1.5 s, close (for testing)
     a = ap.parse_args()

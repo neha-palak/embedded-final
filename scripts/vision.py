@@ -3,7 +3,7 @@
 python3 scripts/vision.py calibrate floor   # camera sees only bare floor; press SPACE (learns what "floor" looks like)
 python3 scripts/vision.py calibrate ball    # ball 30 cm in front of the camera, centred; press SPACE (then cube, cylinder)
 python3 scripts/vision.py                   # live view: every blob on the floor, what shape it looks like, and its numbers
-add `--camera csi` for a CSI ribbon camera on the Jetson (default: USB camera 0)
+default camera: the Raspberry Pi CSI camera on the Jetson; `--camera 0` for a USB camera instead
 add `--model best.pt` to use a trained YOLO model instead (training/): any colour, any floor; calibrate
 `calibrate <name>` per object (30 cm) as before, but no floor calibration is needed
 
@@ -32,13 +32,14 @@ TALL = 1.3               # height / width above this = cylinder; between SQUARE 
 SQUARE = (0.7, 1.3)      # height / width range of a ball or cube
 
 
-def open_camera(src="0"):
+def open_camera(src="csi"):
     if src == "csi":  # Jetson CSI camera through GStreamer
         # IMX219 (Pi camera v2) mode 3 = 1640x1232, the whole sensor binned 2x2: the full 62 deg HFOV. The 1280x720
         # request this used before ran mode 2 (1920x1080), a centre crop of only ~39 deg, so bearings came out ~1.6x
-        # too big. Scaled to 640x480 like the USB camera.
+        # too big. Scaled to 640x480 like the USB camera. flip-method=2 turns it 180 deg: the camera is mounted
+        # upside down on the robot (Dec 9); without it YOLO sees inverted parts and bearings come out mirrored.
         pipe = ("nvarguscamerasrc sensor-mode=3 ! video/x-raw(memory:NVMM),width=1640,height=1232,framerate=30/1 ! "
-                "nvvidconv ! video/x-raw,format=BGRx,width=640,height=480 ! videoconvert ! "
+                "nvvidconv flip-method=2 ! video/x-raw,format=BGRx,width=640,height=480 ! videoconvert ! "
                 "video/x-raw,format=BGR ! appsink drop=1")
         return cv2.VideoCapture(pipe, cv2.CAP_GSTREAMER)
     cam = cv2.VideoCapture(int(src))
@@ -183,7 +184,7 @@ def draw(frame, det, blobs=None):
 
 
 if __name__ == "__main__":
-    src = sys.argv[sys.argv.index("--camera") + 1] if "--camera" in sys.argv else "0"
+    src = sys.argv[sys.argv.index("--camera") + 1] if "--camera" in sys.argv else "csi"
     cam, det = open_camera(src), make_detector(sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else None)
     target = sys.argv[2] if sys.argv[1:2] == ["calibrate"] and len(sys.argv) > 2 else None
     while True:

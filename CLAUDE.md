@@ -22,7 +22,7 @@ Read `docs/TODO.md` first: what's left before the demo, in priority order (kept 
   robot names. Detection must be calibrated per part at 30 cm on the mounted camera.
   On the Jetson, YOLO runs only under `~/envs/robot/bin/python` (venv with system packages; CUDA torch 2.15 copied from
   `~/vla_env` as in `~/setup_vla_env.sh`, ultralytics with torch/numpy pinned, pip OpenCV removed so the GStreamer one is used).
-  GPU: about 21 ms/frame. `best.pt` lives in the repo root (copied from the Mac). Camera: USB ZEB-PURE PLUS on /dev/video0.
+  GPU: about 21 ms/frame. `best.pt` lives in the repo root (copied from the Mac).
   System `python3` has no torch; it still runs everything else, including `test_robot.py`.
 - Status Dec 9 (night): every link ran on the Jetson. Tracks drove on the old pins (32/33), not yet on 16/18 (tracks not
   fitted). Shoulder moves on 15, claw on 33 (wrist on 32 untested). USB camera + YOLO detect on the GPU. Bench run of
@@ -35,7 +35,12 @@ Read `docs/TODO.md` first: what's left before the demo, in priority order (kept 
   redo per camera). Motor stop distance is 21.8 cm from the chassis centre = about 12 cm from the lens with `CAM_X` 0.10.
 - Detection weaknesses: the model confuses the HC-SR04's back with the motor and the motor with the sensor; motor
   detection flickers beyond ~40 cm. Fix planned: retrain with robot-camera photos (`docs/TODO.md` section 5).
-- Camera: USB ZEB-PURE PLUS now; a Raspberry Pi camera (CSI, `--camera csi`) replaces it on Dec 10. JetPack's
+- Camera: Raspberry Pi camera v2 (IMX219, CSI), the default in every script since Dec 9 (`--camera 0` would pick a USB
+  camera; the USB ZEB-PURE PLUS is retired). It shows up as /dev/video0 but gives raw Bayer there (green picture):
+  always open it through GStreamer (`vision.open_camera("csi")`). It is plugged into CAM0 = IMX219 port A: the boot overlay
+  must be `tegra234-p3767-camera-p3768-imx219-A.dtbo` (the Dual overlay, left from a stereo setup, makes Argus fail with
+  "FrameConsumer" errors when one camera is fitted; old line saved in /boot/extlinux/extlinux.conf.bak-dualcam). Mounted
+  upside down, so the pipeline uses `nvvidconv flip-method=2`. /dev/video10 is a v4l2loopback, not a camera. JetPack's
   nvarguscamerasrc and the IMX219 overlay are in place (v2 works; HQ / IMX477 needs the overlay swapped; v3 / IMX708 unsupported).
 - Power: "system throttled due to overcurrent" pop-ups (oc3 counter in /sys/class/hwmon/hwmon4). Jetson runs from its
   adapter in 15 W mode; suspect servos on the Jetson's 5 V pin, unconfirmed.

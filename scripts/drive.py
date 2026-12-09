@@ -9,7 +9,7 @@ On a laptop:     same command, runs against FakeGPIO and prints the pin writes.
 """
 import threading, time
 
-LEFT_PWM, LEFT_DIR = 16, 29    # AIN1 (software PWM), AIN2
+LEFT_PWM, LEFT_DIR = 16, 29    # wired to AIN2 (software PWM), AIN1: swapped on the driver (Dec 9) to reverse the left track
 RIGHT_PWM, RIGHT_DIR = 18, 31  # BIN1 (software PWM), BIN2
 STBY = 7
 PWM_HZ = 100  # software PWM: one on/off cycle every 10 ms
