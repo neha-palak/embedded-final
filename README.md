@@ -20,6 +20,8 @@ What's left before the demo: [docs/TODO.md](docs/TODO.md). Original plan, measur
 |---|---|---|
 | `scripts/drive.py` | Jetson | Track motors: pin mapping, speed limit, STBY hardware stop. `python3 drive.py` = motor test |
 | `scripts/arrows.py` | Jetson | Minimal drive test over SSH: arrow keys drive the tracks while held, space stops, + / − speed, q quits |
+| `scripts/shoulder.py` | Jetson | Interactive shoulder control: type an angle (-90 up, 0 level, 30 down), `u<us>` for a raw pulse, `+`/`-` to step; ramps each move and holds |
+| `scripts/mpu6050.py` | Jetson | MPU-6050 check on I2C bus 7 (`--bus`, `--addr`): WHO_AM_I, then live accel, gyro, roll / pitch, temperature |
 | `scripts/servo15.py` | Jetson | One servo on one PWM pin: `servo15.py` (pin 15), `--pin 32` / `--pin 33`, `claw` (open, close 30 deg, open), or a pulse in us to hold, for finding calibration values |
 | `scripts/armkeys.py` | Jetson | Arm test over SSH: arrows move shoulder / wrist roll, o / c the claw, 1-6 run a full pick, x goes limp; shows each joint's angle and pulse for setting `CAL` |
 | `scripts/keydrive.py` | Jetson | Autonomy in a terminal with keyboard override: 1 2 3 find and pick ball / cube / cylinder, arrows take over while held, space stops, r releases |
