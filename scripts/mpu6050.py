@@ -34,7 +34,15 @@ except (FileNotFoundError, PermissionError) as e:
     raise SystemExit(f"can't open /dev/i2c-{a.bus}: {e} (user must be in group i2c, or use sudo)")
 
 try:
-    who = bus.read_byte_data(a.addr, WHO_AM_I)
+    for _ in range(5):  # the bus may drop the odd transfer
+        try:
+            who = bus.read_byte_data(a.addr, WHO_AM_I)
+            break
+        except OSError as e:
+            err = e
+            time.sleep(0.01)
+    else:
+        raise err
 except OSError:
     found = []
     for addr in (0x68, 0x69):
@@ -49,17 +57,33 @@ except OSError:
 print(f"bus {a.bus}, address {hex(a.addr)}: WHO_AM_I = {hex(who)}",
       "(MPU-6050)" if who == 0x68 else "(0x70/0x71/0x73: likely an MPU-6500/9250 clone; registers match, test continues)")
 
-bus.write_byte_data(a.addr, PWR_MGMT_1, 0x00)  # wake up (it starts asleep)
+errors = 0
+
+
+def retry(fn, *args):
+    """Run one I2C transfer, retrying a failure (NACK, Errno 121) up to 5 times; counts failures."""
+    global errors
+    for attempt in range(5):
+        try:
+            return fn(*args)
+        except OSError:
+            errors += 1
+            if attempt == 4:
+                raise
+            time.sleep(0.002)
+
+
+retry(bus.write_byte_data, a.addr, PWR_MGMT_1, 0x00)  # wake up (it starts asleep)
 time.sleep(0.1)
-bus.write_byte_data(a.addr, ACCEL_CONFIG, 0x00)  # +-2 g
-bus.write_byte_data(a.addr, GYRO_CONFIG, 0x00)   # +-250 deg/s
+retry(bus.write_byte_data, a.addr, ACCEL_CONFIG, 0x00)  # +-2 g
+retry(bus.write_byte_data, a.addr, GYRO_CONFIG, 0x00)   # +-250 deg/s
 
 
 def read():
-    d = bus.read_i2c_block_data(a.addr, ACCEL_XOUT_H, 14)
+    d = retry(bus.read_i2c_block_data, a.addr, ACCEL_XOUT_H, 14)
     v = [s16(d[i], d[i + 1]) for i in range(0, 14, 2)]
     acc = [x / ACC_LSB for x in v[0:3]]
-    temp = v[3] / 340.0 + 36.53
+    temp = v[3] / 340.0 + 36.53 if who == 0x68 else v[3] / 333.87 + 21.0  # MPU-6500 family uses another formula
     gyro = [x / GYRO_LSB for x in v[4:7]]
     return acc, gyro, temp
 
@@ -81,10 +105,14 @@ try:
         roll = math.degrees(math.atan2(ay, az))
         pitch = math.degrees(math.atan2(-ax, math.hypot(ay, az)))
         print(f"{ax:+.2f}  {ay:+.2f}  {az:+.2f}  {math.sqrt(ax*ax + ay*ay + az*az):.2f} | "
-              f"{gx:+7.1f} {gy:+7.1f} {gz:+7.1f}       | {roll:+5.0f}  {pitch:+5.0f}  | {t:.1f} C")
+              f"{gx:+7.1f} {gy:+7.1f} {gz:+7.1f}       | {roll:+5.0f}  {pitch:+5.0f}  | {t:.1f} C"
+              + (f"  ({errors} retried reads)" if errors else ""))
         time.sleep(1 / a.hz)
 except KeyboardInterrupt:
     print()
+    if errors:
+        print(f"{errors} reads failed and were retried: a few is OK, many means a loose SDA/SCL/GND wire,"
+              " long wires, or noise from the motor/servo supply on the shared rails")
 except OSError as e:
     print(f"\nI2C read failed: {e} (loose wire?)")
 finally:

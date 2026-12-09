@@ -34,9 +34,9 @@ The code did send pulses to pins 15 / 32 / 33 (both Python environments pick `Je
 
 ## 4. Pi camera (Dec 10)
 
-- [ ] Which model: v2 (IMX219) works as is; HQ (IMX477) needs one boot-setting change; v3 (IMX708) isn't supported by
-      JetPack, keep the USB camera
-- [ ] Power off before connecting; 15-to-22-pin cable. Check with `nvgstcapture-1.0`, then run with `--camera csi`
+- [x] Which model: v2 (IMX219), connected Dec 9 and detected (sensor-id 0)
+- [x] Connected and checked: `--camera csi` gives 640x480 at 30 fps in both Pythons. The pipeline now asks for sensor
+      mode 3 (1640x1232, full sensor, 62 deg); the old 1280x720 request ran a ~39 deg centre crop (bearings 1.6x off)
 - [ ] Mount tilted down to see the floor 20-30 cm ahead; measure lens distance ahead of the chassis centre, set `CAM_X`
       in `scripts/main.py` (now a 10 cm guess)
 - [ ] Recalibrate each demo object at 30 cm (`~/envs/robot/bin/python scripts/vision.py calibrate <part> --model best.pt`,

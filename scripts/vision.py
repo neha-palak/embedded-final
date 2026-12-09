@@ -34,8 +34,11 @@ SQUARE = (0.7, 1.3)      # height / width range of a ball or cube
 
 def open_camera(src="0"):
     if src == "csi":  # Jetson CSI camera through GStreamer
-        pipe = ("nvarguscamerasrc ! video/x-raw(memory:NVMM),width=1280,height=720,framerate=30/1 ! "
-                "nvvidconv ! video/x-raw,format=BGRx,width=640,height=360 ! videoconvert ! "
+        # IMX219 (Pi camera v2) mode 3 = 1640x1232, the whole sensor binned 2x2: the full 62 deg HFOV. The 1280x720
+        # request this used before ran mode 2 (1920x1080), a centre crop of only ~39 deg, so bearings came out ~1.6x
+        # too big. Scaled to 640x480 like the USB camera.
+        pipe = ("nvarguscamerasrc sensor-mode=3 ! video/x-raw(memory:NVMM),width=1640,height=1232,framerate=30/1 ! "
+                "nvvidconv ! video/x-raw,format=BGRx,width=640,height=480 ! videoconvert ! "
                 "video/x-raw,format=BGR ! appsink drop=1")
         return cv2.VideoCapture(pipe, cv2.CAP_GSTREAMER)
     cam = cv2.VideoCapture(int(src))
