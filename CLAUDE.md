@@ -40,7 +40,9 @@ Read `docs/TODO.md` first: what's left before the demo, in priority order (kept 
   always open it through GStreamer (`vision.open_camera("csi")`). It is plugged into CAM0 = IMX219 port A: the boot overlay
   must be `tegra234-p3767-camera-p3768-imx219-A.dtbo` (the Dual overlay, left from a stereo setup, makes Argus fail with
   "FrameConsumer" errors when one camera is fitted; old line saved in /boot/extlinux/extlinux.conf.bak-dualcam). Mounted
-  upside down, so the pipeline uses `nvvidconv flip-method=2`. /dev/video10 is a v4l2loopback, not a camera. JetPack's
+  upside down, so the pipeline uses `nvvidconv flip-method=2`. Argus fails ("Failed to create FrameConsumer") whenever
+  $DISPLAY is set on this Jetson's X desktop, so `open_camera` hides DISPLAY while it opens the camera (test by hand:
+  `env -u DISPLAY gst-launch-1.0 nvarguscamerasrc num-buffers=30 ! fakesink`). /dev/video10 is a v4l2loopback, not a camera. JetPack's
   nvarguscamerasrc and the IMX219 overlay are in place (v2 works; HQ / IMX477 needs the overlay swapped; v3 / IMX708 unsupported).
 - Power: "system throttled due to overcurrent" pop-ups (oc3 counter in /sys/class/hwmon/hwmon4). Jetson runs from its
   adapter in 15 W mode; suspect servos on the Jetson's 5 V pin, unconfirmed.

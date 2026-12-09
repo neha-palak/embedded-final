@@ -41,7 +41,17 @@ def open_camera(src="csi"):
         pipe = ("nvarguscamerasrc sensor-mode=3 ! video/x-raw(memory:NVMM),width=1640,height=1232,framerate=30/1 ! "
                 "nvvidconv flip-method=2 ! video/x-raw,format=BGRx,width=640,height=480 ! videoconvert ! "
                 "video/x-raw,format=BGR ! appsink drop=1")
-        return cv2.VideoCapture(pipe, cv2.CAP_GSTREAMER)
+        # Argus sets up its frame stream through EGL on $DISPLAY when it is set, and on this Jetson's X desktop that
+        # fails ("Failed to create FrameConsumer", Dec 9). Without DISPLAY it uses the GPU directly and works, so hide
+        # it while the camera opens and put it back for the cv2.imshow window.
+        display = os.environ.pop("DISPLAY", None)
+        try:
+            cam = cv2.VideoCapture(pipe, cv2.CAP_GSTREAMER)
+            cam.read()  # the stream (and its EGL setup) starts on the first read
+        finally:
+            if display is not None:
+                os.environ["DISPLAY"] = display
+        return cam
     cam = cv2.VideoCapture(int(src))
     cam.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
     cam.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
