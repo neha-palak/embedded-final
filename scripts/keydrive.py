@@ -53,7 +53,7 @@ def run():
 
     tracks = drive.Tracks(drive.GPIO or drive.FakeGPIO())
     claw = arm.Arm()
-    claw.stow()
+    claw.park()  # default pose: arm low and forward, claw closed
     cam, det = vision.open_camera(a.camera), vision.make_detector(a.model)
     if not cam.isOpened():
         print("no camera: autonomy can only search blindly; drive with the arrows")
@@ -81,7 +81,7 @@ def run():
                 elif k in (b"1", b"2", b"3"):
                     brain = Brain(); brain.hear("robot"); brain.hear(OBJECTS[int(k) - 1])
                 elif k == b"r":
-                    claw.stow()
+                    claw.release()
                 elif k in (b"+", b"="):
                     speed = min(1.0, speed + 0.1)
                 elif k == b"-":

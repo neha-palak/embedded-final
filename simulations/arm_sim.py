@@ -33,6 +33,10 @@ SHAPES = {
     "servo":    ('type="box" size="0.01125 0.0061 0.01135"', 0.01135, 0.009),
     "motor":    ('type="box" size="0.035 0.011 0.009"', 0.009, 0.03),
     "sensor":   ('type="box" size="0.0225 0.01 0.0075"', 0.0075, 0.009),
+    # Dec 9 demo parts, lying flat, standard sizes: LCD 16x2 80x36x12 mm, 35 g; 8x8 LED matrix 32x32x8 mm, 8 g;
+    # one-digit 7-segment 19x12.5x8 mm, 2 g
+    "lcd":      ('type="box" size="0.04 0.018 0.006"', 0.006, 0.035),
+    "matrix":   ('type="box" size="0.016 0.016 0.004"', 0.004, 0.008),
 }
 
 
@@ -84,10 +88,11 @@ def parked(name):
 
 
 def build(objects, mobile=False):
-    """objects: {shape: (x, y)}. mobile: base gets x/y/heading joints driven by velocity actuators
+    """objects: {shape: (x, y) or (x, y, yaw deg)}: yaw turns the object about the vertical (its long side, the
+    geom's x, points along yaw). mobile: base gets x/y/heading joints driven by velocity actuators
     (the tracks' commanded motion; treads themselves aren't simulated)."""
-    objs = "".join(f'<body name="{n}" pos="{x:.4f} {y:.4f} {SHAPES[n][1]}"><freejoint/>'
-                   f'<geom {SHAPES[n][0]} mass="{SHAPES[n][2]}" rgba="0.9 0.5 0.1 1"/></body>' for n, (x, y) in objects.items())
+    objs = "".join(f'<body name="{n}" pos="{p[0]:.4f} {p[1]:.4f} {SHAPES[n][1]}" euler="0 0 {math.radians(p[2]) if len(p) > 2 else 0:.4f}"><freejoint/>'
+                   f'<geom {SHAPES[n][0]} mass="{SHAPES[n][2]}" rgba="0.9 0.5 0.1 1"/></body>' for n, p in objects.items())
     joints = ('<joint name="bx" type="slide" axis="1 0 0"/><joint name="by" type="slide" axis="0 1 0"/>'
               '<joint name="bth" axis="0 0 1"/>') if mobile else ""
     motors = ('<velocity name="vx" joint="bx" kv="200"/><velocity name="vy" joint="by" kv="200"/>'

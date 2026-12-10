@@ -77,7 +77,7 @@ def main():
 
     tracks = drive.Tracks(drive.GPIO or drive.FakeGPIO())  # quiet fake off the Jetson
     claw = arm.Arm()
-    claw.stow()
+    claw.park()  # default pose: arm low and forward, claw closed (a pick opens it first)
     cam, det = vision.open_camera(a.camera), vision.make_detector(a.model)
     if not det.shapes():
         print("camera not calibrated: run python3 scripts/vision.py calibrate <object> for each (and calibrate floor first without --model)")
@@ -90,7 +90,7 @@ def main():
             while not words.empty():
                 w = words.get()
                 if w == "release":
-                    claw.stow()  # opens the claw: drops what it holds
+                    claw.release()  # opens the claw (drops what it holds), then back to the default pose
                 brain.hear(w)
             ok, frame = cam.read()
             blobs = det.blobs(frame) if ok and (view or brain.target) else []  # one detector run per frame

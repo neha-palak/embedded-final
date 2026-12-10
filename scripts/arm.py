@@ -22,10 +22,10 @@ DOF = {
                      "drive forward / back"),
     "base_turn":    ("same 2 motors, opposite directions", "planar, skid-steer", (-3.2, 3.2), "rad/s",
                      "turn on the spot"),
-    "shoulder":     ("servo 1, Jetson pin 15", "revolute, pitch", (-90, 30), "deg",
-                     "swing the whole arm: -90 = straight up, 0 = level, 30 = max down (photo 8586)"),
-    "wrist_roll":   ("servo 2, Jetson pin 32", "revolute, roll about the arm", (-180, 180), "deg",
-                     "turn the claw about the arm's axis: 0 = fingers as in the sim; held at ROLL_HOLD during picks"),
+    "shoulder":     ("servo 1, Jetson pin 15", "revolute, pitch", (-54, 30), "deg",
+                     "swing the whole arm: 0 = level, -54 = highest the servo goes, 18 = stowed, 30 = max down, fingertips on the floor"),
+    "wrist_roll":   ("servo 2, Jetson pin 32", "revolute, roll about the arm", (0, 185), "deg",
+                     "turn the claw about the arm's axis: 0 = claw servo up (picks: fingertips reach the floor), 185 = servo down (driving: camera view clear)"),
     "claw":         ("servo 3, Jetson pin 33", "revolute -> 2 geared fingers", (0, 70), "deg closed",
                      "open / close the gripper"),
 }
@@ -43,12 +43,14 @@ DOF_NOTES = """\
 - Total: 5 actuated DOF (2 motors + shoulder + wrist roll + claw): 2 move the base, 2 move the arm, 1 grips."""
 
 # ---------------- Geometry (m) ----------------
-SHOULDER_X, SHOULDER_H = 0.08, 0.085  # pivot: ahead of the chassis centre (guess), above the floor (deck 5.5 cm + bracket, guess)
-ARM_LEN = 0.16    # pivot -> fingertips, measured
+SHOULDER_X, SHOULDER_H = 0.08, 0.085  # pivot: ahead of the chassis centre (guess), above the floor: 8.5 cm from the
+#   fingertips touching the floor at exactly the +30 deg limit (ARM_LEN * sin 30 deg, claw servo on top at ROLL_HOLD)
+ARM_LEN = 0.17    # pivot (shoulder shaft centre) -> fingertips, measured Dec 10 (the earlier 16 cm was from the servo's edge)
 TIP = 0.066       # claw servo axle -> fingertips (guess)
 GRIP = 0.045      # claw servo axle -> middle of the fingers (guess)
 REACH = ARM_LEN - TIP + GRIP  # pivot -> middle of the fingers
-REST = math.radians(-80)  # stowed: arm nearly straight up while driving (limit is -90)
+REST = math.radians(18)  # stowed while driving (Dec 10): forward, 18 deg below level, fingertips ~3 cm above the floor,
+#   below the camera's view (an arm pointing up blocks the lens; the servo only reaches 54 deg up anyway)
 
 # ---------------- Gripper, indexed by shape ----------------
 # height: grip height (m); aim: how far past the object's middle the claw lands (m), so the base parks aim
@@ -62,9 +64,13 @@ GRIPS = {
                      why="flat faces, most forgiving (holds about -20..+20 mm of parking)"),
     "cylinder": dict(height=0.045, aim=-0.0125, close=55,
                      why="grip near the top so the claw body clears it (holds about -15..+15 mm)"),
-    "servo":    dict(height=0.0165, aim=-0.015, close=65, why="SG90 standing on its base, gripped across its 12 mm width (holds about -10..+10 mm)"),
+    "servo":    dict(height=0.0165, aim=-0.02, close=65, why="SG90 standing on its base, gripped across its 12 mm width (holds about -10..+10 mm)"),
     "motor":    dict(height=0.0165, aim=-0.0175, close=60, why="TT gear motor lying with its long axis toward the robot (holds about -32..+32 mm)"),
     "sensor":   dict(height=0.0165, aim=-0.015, close=55, why="HC-SR04 lying flat, gripped across its 20 mm width (holds about -20..+20 mm)"),
+    # Dec 9 flat demo parts: lowest grip, 0.5 mm above the +30 deg shoulder limit (1.05 cm, fingertips on the floor)
+    "lcd":      dict(height=0.011, aim=-0.015, close=60, why="LCD 16x2 lying flat, LONG SIDE POINTING AT THE ROBOT (side-on it is 80 mm, too wide): gripped across its 36 mm (missions 10/10)"),
+    "matrix":   dict(height=0.011, aim=-0.02, close=55, why="8x8 LED matrix lying flat, square to the robot (turned 45 deg it is 45 mm, too wide): gripped across its 32 mm (missions 9/10)"),
+    # one-digit 7-segment (19x12.5x8 mm) tried in the sim: no closure holds it, too small and flat: recognise-only
 }
 
 
@@ -112,9 +118,13 @@ PIN = {0: 15, 1: 32, 2: 33}  # channel -> Jetson header pin when the servos are 
 SERVO_HZ = 200  # Jetson PWM pins can't go below ~195 Hz
 # servo angle = offset + sign * joint angle (deg). Calibration knobs: command each joint to 0 and adjust
 # until the shoulder is level, the claw open and the fingers close the way they do in the sim (roll).
-CAL = {"shoulder": (120, 1), "wrist_roll": (180, 1), "claw": (20, 1)}
-SPAN = {"shoulder": 180, "wrist_roll": 360, "claw": 180}  # servo degrees from PULSE_US[0] to PULSE_US[1]
-ROLL_HOLD = 0.0  # wrist roll (rad) for driving and every pick: the fingers' orientation the grips were tuned for
+# wrist_roll (Dec 10): about 213 deg over 500-2500 us, not 360; claw servo up (roll 0) at 767 us, down at 2500 us (185 deg)
+# shoulder 54: after the Dec 10 remount the arm is level at the old -66 deg = 1100 us; 500 us is then 54 deg above level
+CAL = {"shoulder": (54, 1), "wrist_roll": (28.5, 1), "claw": (20, 1)}
+SPAN = {"shoulder": 180, "wrist_roll": 213.5, "claw": 180}  # servo degrees from PULSE_US[0] to PULSE_US[1]
+ROLL_HOLD = 0.0  # wrist roll (rad) for every pick: claw servo up, the fingers' orientation the grips were tuned for
+ROLL_DRIVE = math.radians(185)  # wrist roll in the default pose (driving, searching): claw servo down, out of the camera's view
+WRIST_TURN_S = 1.0  # time the wrist gets to turn between ROLL_DRIVE and ROLL_HOLD before the arm moves on
 PULSE_US = (500, 2500)  # pulse at each servo's 0 deg and SPAN; check the servo's datasheet
 OSC_HZ = 25e6  # PCA9685 clock. Many boards run a few % fast (~26-27 MHz): scope the pulse and adjust
 
@@ -207,10 +217,24 @@ class Arm:
         self.set(*keys[-1][1:])
 
     def stow(self):
+        """Arm at REST, claw servo up, claw OPEN (the start of a pick)."""
         self.set(REST, 0)
 
+    def park(self):
+        """Default pose (start-up, driving, panel's Default): arm at REST, claw servo down (camera clear), claw closed."""
+        self.set(REST, math.radians(DOF["claw"][2][1]), ROLL_DRIVE)
+
+    def release(self):
+        """Drop what the claw holds: arm at REST with the claw servo still up, open the claw, then back to park()."""
+        self.set(REST, 0)
+        time.sleep(WRIST_TURN_S)
+        self.park()
+
     def pick(self, shape):
-        """The gripper, indexed by shape: grip height, aim and closure all come from GRIPS[shape]."""
+        """The gripper, indexed by shape: grip height, aim and closure all come from GRIPS[shape].
+        First the wrist turns the claw servo up (arm still at REST, claw still closed), then the pick plan runs."""
+        self.set(REST, math.radians(DOF["claw"][2][1]))
+        time.sleep(WRIST_TURN_S)
         self.run(plan(shape))
 
 

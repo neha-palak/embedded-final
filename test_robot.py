@@ -55,7 +55,11 @@ for obj in GRIPS:
 # servo output: pulses clamp to the joint range, shapes really index different grips
 assert arm.pulse_us("shoulder", -500) == arm.pulse_us("shoulder", arm.DOF["shoulder"][2][0])
 assert 500 <= arm.pulse_us("claw", 30) <= 2500
-assert arm.pulse_us("wrist_roll", -180) == 500 and arm.pulse_us("wrist_roll", 180) == 2500  # 360 deg servo span
+# wrist (measured Dec 10): claw servo up (picks) at 767 us, down (driving) at 2500 us, both inside the DOF range
+assert abs(arm.pulse_us("wrist_roll", math.degrees(arm.ROLL_HOLD)) - 767) < 2
+assert abs(arm.pulse_us("wrist_roll", math.degrees(arm.ROLL_DRIVE)) - 2500) < 2
+lo, hi = arm.DOF["wrist_roll"][2]
+assert lo <= math.degrees(arm.ROLL_HOLD) <= hi and lo <= math.degrees(arm.ROLL_DRIVE) <= hi
 pwm = arm.FakePCA(); a = arm.Arm(pwm); pulses = {}
 for obj in GRIPS:
     a.set(*arm.plan(obj)[4][1:])  # claw closed on the object

@@ -8,7 +8,7 @@ Read `docs/TODO.md` first: what's left before the demo, in priority order (kept 
 - Software was finished over the weekend of Dec 5–6, 2026. Mon–Wed Dec 7–9: assembly, wiring, calibration and real runs.
   Thu Dec 10: demo and presentation. Work now is hardware bring-up and tuning, not new features.
 - Hardware: Jetson Orin Nano Developer Kit (confirmed Dec 8), tracked chassis with 2 TT motors on a TB6612 driver (pins in `scripts/drive.py`),
-  3 servos straight on the Jetson's PWM pins (no PCA9685 on the robot; `arm.JetsonServos`). The arm is 2 DOF: shoulder pitch (servo 1, a rigid 16 cm link) and wrist roll (servo 2, turns the claw about the arm,
+  3 servos straight on the Jetson's PWM pins (no PCA9685 on the robot; `arm.JetsonServos`). The arm is 2 DOF: shoulder pitch (servo 1, a rigid 17 cm link (shaft centre to fingertips)) and wrist roll (servo 2, turns the claw about the arm,
   360 deg, held at `arm.ROLL_HOLD` during picks); claw on servo 3. USB or CSI camera. MPU-6050 on I2C bus 7 (0x68), unused.
 - Professor's two explicit asks: a gripper driver indexed by shape (`arm.GRIPS`, `Arm.pick`) and the system's DOF defined
   (`arm.DOF`, printed by `python3 scripts/arm.py`). Not reinforcement learning.
@@ -17,6 +17,21 @@ Read `docs/TODO.md` first: what's left before the demo, in priority order (kept 
 - Objects: ball, cube, cylinder, plus the lab parts servo (SG90), motor (TT gear motor), sensor (HC-SR04), all with grips in `arm.GRIPS`,
   sized in `arm_sim.SHAPES` (standard sizes, not measured) and picked in sim. Jumper wires are recognise-only: too thin for the claw
   (lowest grip is about 1.55 cm, the +30 deg shoulder limit). `robot.OBJECTS` follows `arm.GRIPS`.
+- Dec 9 demo objects (`objects.txt`): targets sensor, lcd, matrix (grips tuned in mission sims: lcd 10/10, matrix 9/10;
+  both must lie square to the robot, LCD long side pointing at it, since the claw opens only ~4 cm), later motor and
+  joystick (need robot-camera photos + retrain). Recognise-only: breadboard, button, led, number led (no closure
+  holds it in sim), remote, resistor, jumper. Target names are one word (commands split on spaces). Measured Dec 9:
+  claw opens ~4 cm; fingertips touch the floor at the +30 deg shoulder limit with the claw servo on top (ROLL_HOLD 0 =
+  1500 us), so SHOULDER_H is 8.5 cm (ARM_LEN 17 cm, shaft centre to fingertips, measured Dec 10) and the lowest grip ~1.05 cm. Servo aim re-tuned to -20 mm after that change.
+  DC-Motor is off in `vision.RUNTIME` (its class came from 26 photos of a different motor and fires on the HC-SR04).
+- Servo calibration after the Dec 10 remount (`arm.CAL`): shoulder level = 1100 us, reach -54 deg (500 us, servo end) to
+  +30 deg (fingertips on the floor, 1433 us); wrist turns only ~213 deg over 500-2500 us: roll 0 (ROLL_HOLD) = claw servo up
+  = 767 us for picks, 185 (ROLL_DRIVE) = servo down = 2500 us for driving (an up servo blocks the camera); claw open 722 us,
+  closed (70) 1500 us. Default = `Arm.park()` (REST, servo down, claw closed); `pick` turns the wrist up first (1 s);
+  `release` opens the claw with the servo up, then parks. Servos: connect the battery before starting any script.
+  Stow (`arm.REST`) is now 18 deg below level (1300 us): an arm pointing up blocks the camera. `scripts/gui.py` has a
+  slider per joint and track, a raw-pulse slider per servo and Send defaults / Limp. Wrist flipped under the claw during
+  a pick on Dec 9 (claw servo on top is top-heavy): check it holds now; slow the swing or power the servos separately if not.
 - Vision: default is shape-on-floor (`vision.py calibrate floor`, then `calibrate <name>`; any object colour). `--model best.pt` uses
   YOLOv8n instead (no floor calibration); `vision.RUNTIME` maps YOLO classes (Wire, Servo_Engine, DC-Motor, Ultrasonic_Sensor) to
   robot names. Detection must be calibrated per part at 30 cm on the mounted camera.

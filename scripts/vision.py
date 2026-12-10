@@ -73,7 +73,15 @@ def learn_floor(frame):
 
 
 # YOLO class name (as trained, see training/) -> the name the robot uses. Everything else the model sees is ignored.
-RUNTIME = {"Wire": "jumper", "Servo_Engine": "servo", "DC-Motor": "motor", "Ultrasonic_Sensor": "sensor"}
+# "DC-Motor": "motor" is off (Dec 9): the motor class was learned from 26 photos of a different motor and fires on the
+# HC-SR04. Put it back once the model is retrained with photos of the real TT motor from the robot camera.
+# The demo objects (objects.txt, Dec 9). Only names with a grip in arm.GRIPS can be targets (sensor, lcd, matrix; later
+# motor and joystick); the rest are recognise-only, labelled on screen like the jumper wires. Target names are one word:
+# typed and spoken commands are split on spaces. Joystick isn't a class yet: it needs
+# robot-camera photos and a retrain, like the motor.
+RUNTIME = {"Ultrasonic_Sensor": "sensor", "Wire": "jumper", "Breadboard": "breadboard", "Button": "button",
+           "LCD": "lcd", "LED": "led", "LED_Matrix": "matrix", "Number_LED": "number led", "Remote": "remote",
+           "Resistor": "resistor"}
 CONF = 0.4  # YOLO detections below this confidence are ignored
 
 
