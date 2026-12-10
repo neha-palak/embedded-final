@@ -78,6 +78,27 @@ Read `docs/TODO.md` first: what's left before the demo, in priority order (kept 
   PCA9685; the pins above are current). `diagram.png`: the runtime flow.
 - Sim videos named `*_1dof` are the current one-link arm (wrist roll isn't simulated: picks hold it fixed); unsuffixed `mission_*` / `arm_sim.png` are the old two-link arm (kept).
 
+## Handoff, Dec 10 morning (newest; overrides anything older above)
+- User reports all hardware works. Open work: object detection + distance calibration for sensor, motor, lcd, joystick.
+  Training runs on the university GPU from the Mac (user's choice), not Roboflow and not the Jetson.
+- Wrist: roll 0 = claw servo up = 767 us, slider range 0..185; 185 (2500 us) is the servo's limit and was still short of
+  straight down. Proposed fix: refit the claw one spline tooth toward "down", then re-set `CAL` / `DOF` / `ROLL_DRIVE`
+  from the raw pulses (raw up ~900 expected). Not known whether it was done.
+- Camera looks too close to level: estimated nearest visible floor ~20 cm, but the robot parks ~12 cm from the lens, so it
+  probably loses the part before parking. User told to tilt it down BEFORE calibrating / taking photos (not confirmed done).
+- New, tested only on fake photos / in sim (real photos, cluster job and ground calibration not run yet):
+  - `scripts/vision.py calibrate ground`: click the floor at 12-60 cm from the lens; saves camera height + tilt in
+    `vision_cal.json`. With `--model`, distance then comes from the box's bottom edge for every part, no per-part 30 cm
+    calibration. Redo if the camera moves. `vision.HALF` = near edge to middle of each part.
+  - `scripts/teach.py <part>` (B = bare floor, SPACE = save, A = auto, U = undo): photos boxed automatically by difference
+    from the bare floor, into `robot_photos/teach/` (git-ignored). `other` = things to ignore. ~40 per part.
+  - `training/train_parts.py` -> `parts.pt` (fine-tunes `best.pt`); cluster job `training/gpu_parts.sh`, run in `~/emb_yolo`.
+  - `joystick` added to `arm.GRIPS` and the sims (10/10 in sim, size guessed: measure the real one).
+- Moving: on the Jetson `tar czf ~/parts.tgz best.pt robot_photos/teach training/train_parts.py training/gpu_parts.sh`;
+  Mac: scp to `hpc:emb_yolo/`, untar, `qsub training/gpu_parts.sh`, log `live_parts.log`; copy `parts.pt` back to the Jetson
+  repo root. Run: `~/envs/robot/bin/python scripts/main.py --model parts.pt`, type `robot sensor`.
+- `motor` = TT and stepper as one class, but the grip is tuned for the TT only.
+
 ## Rules for this repo
 - `scripts/` is the robot code; `simulations/` runs that same code. One source of truth: arm geometry, limits and grips live
   only in `scripts/arm.py`; the sims import them.
