@@ -55,7 +55,7 @@ def show(frame, det, blobs, brain, hit):
         cv2.rectangle(frame, (x, y), (x + w, y + h), (0, 255, 255), 3)
         bearing, dist = to_chassis(*hit[:2])
         line += f"  {dist * 100:.0f} cm, {math.degrees(bearing):+.0f} deg"
-    elif brain.target and brain.target not in det.cal:
+    elif brain.target and not det.ready(brain.target):
         line += "  (not calibrated: can't be found)"
     cv2.putText(frame, line, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 4)
     cv2.putText(frame, line, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
@@ -79,7 +79,7 @@ def main():
     claw = arm.Arm()
     claw.park()  # default pose: arm low and forward, claw closed (a pick opens it first)
     cam, det = vision.open_camera(a.camera), vision.make_detector(a.model)
-    if not det.shapes():
+    if not det.shapes() and not any(map(det.ready, arm.GRIPS)):
         print("camera not calibrated: run python3 scripts/vision.py calibrate <object> for each (and calibrate floor first without --model)")
     brain, state = Brain(), None
     view = not a.no_view and bool(os.environ.get("DISPLAY"))

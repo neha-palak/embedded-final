@@ -36,6 +36,7 @@ SHAPES = {
     # Dec 9 demo parts, lying flat, standard sizes: LCD 16x2 80x36x12 mm, 35 g; 8x8 LED matrix 32x32x8 mm, 8 g;
     # one-digit 7-segment 19x12.5x8 mm, 2 g
     "lcd":      ('type="box" size="0.04 0.018 0.006"', 0.006, 0.035),
+    "joystick": ('type="box" size="0.017 0.013 0.012"', 0.012, 0.012),  # KY-023 as a plain box
     "matrix":   ('type="box" size="0.016 0.016 0.004"', 0.004, 0.008),
 }
 

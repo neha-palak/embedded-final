@@ -107,6 +107,17 @@ assert yd.find(blank, "motor") is None
 scene["boxes"] = [("servo", 0.9, (0, 220, 40, 40))]  # touches the image edge: skipped
 assert yd.find(blank, "servo") is None
 assert vision.RUNTIME["Wire"] == "jumper"
+# ground calibration: rows made from a known camera come back as that camera, and the box's bottom gives the distance
+true = {"h": 0.12, "tilt": math.radians(25)}
+row = lambda d: 240 + 320 / math.tan(vision.HFOV / 2) * math.tan(math.atan2(true["h"], d) - true["tilt"])
+g = vision.fit_ground([(d, row(d)) for d in (0.15, 0.2, 0.3, 0.45)], 640, 480)
+assert abs(g["h"] - 0.12) < 0.003 and abs(g["tilt"] - true["tilt"]) < 0.01, g
+yd.cal = {"ground": g}
+scene["boxes"] = [("sensor", 0.9, (300, int(row(0.25)) - 30, 40, 30))]
+b, d, _ = yd.find(blank, "sensor")
+assert abs(d - 0.25 - vision.HALF["sensor"]) < 0.01 and abs(b) < 0.01, (b, d)
+scene["boxes"] = [("sensor", 0.9, (100, int(row(0.25)) - 30, 40, 30))]
+assert yd.find(blank, "sensor")[0] > 0.2  # left of centre -> +ve bearing
 b, d = main.to_chassis(0.0, 0.2)
 assert abs(d - (0.2 + main.CAM_X)) < 1e-9 and b == 0  # camera ahead of centre adds its offset
 # full mission in MuJoCo: search, drive, park, pick. Ball only tolerates +-5 mm of distance error,

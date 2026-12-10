@@ -18,6 +18,7 @@ model_images/
 Trainable_IoT_Dataset/
 training/data/
 training/runs/
+training/data_parts/
 *.pt
 
 # Training photos from the robot camera (scripts/capture.py); uploaded to Roboflow, not committed

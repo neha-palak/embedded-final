@@ -4,6 +4,8 @@ python3 scripts/vision.py calibrate floor   # camera sees only bare floor; press
 python3 scripts/vision.py calibrate ball    # ball 30 cm in front of the camera, centred; press SPACE (then cube, cylinder)
 python3 scripts/vision.py                   # live view: every blob on the floor, what shape it looks like, and its numbers
 default camera: the Raspberry Pi CSI camera on the Jetson; `--camera 0` for a USB camera instead
+python3 scripts/vision.py calibrate ground  # once per camera position: click floor points at known distances; with
+                                            # --model, distance then comes from where the part meets the floor
 add `--model best.pt` to use a trained YOLO model instead (training/): any colour, any floor; calibrate
 `calibrate <name>` per object (30 cm) as before, but no floor calibration is needed
 
@@ -81,7 +83,8 @@ def learn_floor(frame):
 # robot-camera photos and a retrain, like the motor.
 RUNTIME = {"Ultrasonic_Sensor": "sensor", "Wire": "jumper", "Breadboard": "breadboard", "Button": "button",
            "LCD": "lcd", "LED": "led", "LED_Matrix": "matrix", "Number_LED": "number led", "Remote": "remote",
-           "Resistor": "resistor"}
+           "Resistor": "resistor",
+           "sensor": "sensor", "motor": "motor", "lcd": "lcd", "joystick": "joystick", "matrix": "matrix"}  # parts.pt
 CONF = 0.4  # YOLO detections below this confidence are ignored
 
 
@@ -102,6 +105,67 @@ def load_yolo(path):
     return run
 
 
+# Ground calibration: where on the floor a pixel is. Clicked at these distances (m) from the floor point under the lens.
+GROUND_AT = (0.12, 0.15, 0.20, 0.30, 0.45, 0.60)
+# m: near edge of the part -> its middle, as it lies for a pick (half its length toward the robot, arm_sim.SHAPES)
+HALF = {"sensor": 0.0225, "motor": 0.035, "lcd": 0.04, "matrix": 0.016, "joystick": 0.017, "servo": 0.01125}
+
+
+def floor_point(ground, u, v, W, H):
+    """Pixel -> (metres ahead of the lens, metres to the left) on the floor, or None at or above the horizon."""
+    focal = W / 2 / math.tan(HFOV / 2)
+    down = ground["tilt"] + math.atan((v - H / 2) / focal)  # this row's angle below level
+    if down < 0.02:
+        return None
+    ahead = ground["h"] / math.tan(down)
+    depth = ahead * math.cos(ground["tilt"]) + ground["h"] * math.sin(ground["tilt"])  # along the camera's axis
+    return ahead, (W / 2 - u) / focal * depth
+
+
+def fit_ground(points, W, H):
+    """[(distance m, pixel row)] (2 or more) -> camera height and tilt that explain them best: least squares on the rows."""
+    focal = W / 2 / math.tan(HFOV / 2)
+    h, t = np.meshgrid(np.arange(0.03, 0.40, 0.001), np.radians(np.arange(-5, 70, 0.1)))
+    err = sum((H / 2 + focal * np.tan(np.clip(np.arctan2(h, d) - t, -1.4, 1.4)) - v) ** 2 for d, v in points)
+    i = np.unravel_index(np.argmin(err), err.shape)
+    return {"h": float(h[i]), "tilt": float(t[i]), "err_px": float(math.sqrt(err[i] / len(points)))}
+
+
+def calibrate_ground(cam):
+    """Click the floor at each GROUND_AT distance. Returns the fit, or None if given up."""
+    clicks, points, left = [], [], list(GROUND_AT)
+    cv2.namedWindow("vision")
+    cv2.setMouseCallback("vision", lambda e, x, y, *_: clicks.append(y) if e == cv2.EVENT_LBUTTONDOWN else None)
+    while left:
+        ok, frame = cam.read()
+        if not ok:
+            return None
+        for _, v in points:
+            cv2.line(frame, (0, v), (frame.shape[1], v), (0, 255, 0), 1)
+        cv2.putText(frame, f"click the floor {left[0] * 100:.0f} cm from the lens (S: can't see it, Q: quit)", (10, 25),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
+        cv2.imshow("vision", frame)
+        key = cv2.waitKey(1) & 0xFF
+        if key == ord("q"):
+            return None
+        if key == ord("s"):
+            left.pop(0)
+        if clicks:
+            points.append((left.pop(0), clicks[0]))
+        clicks.clear()
+    if len(points) < 3:
+        print("need at least 3 points")
+        return None
+    H, W = frame.shape[:2]
+    g = fit_ground(points, W, H)
+    print(f"lens {g['h'] * 100:.1f} cm above the floor, tilted {math.degrees(g['tilt']):.1f} deg down, "
+          f"fit error {g['err_px']:.1f} px (over 8: click again)")
+    near = floor_point(g, W / 2, H - 4, W, H)
+    if near:
+        print(f"nearest floor it sees: {near[0] * 100:.0f} cm from the lens")
+    return g
+
+
 def classify(w, h, area):
     """'ball' / 'cube' / 'cylinder' / None from a blob's silhouette."""
     fill, aspect = area / (w * h), h / w
@@ -119,7 +183,19 @@ class Detector:
         self.cal = cal
 
     def shapes(self):
-        return [s for s in self.cal if s != "floor"]
+        return [s for s in self.cal if s not in ("floor", "ground")]
+
+    def ready(self, shape):
+        """Can this part's distance be worked out?"""
+        return shape in self.cal
+
+    def locate(self, shape, box, W, H):
+        """(bearing rad, +ve = left; distance m from the lens) of a box, or None."""
+        x, y, w, h = box
+        if shape not in self.cal:
+            return None
+        focal = W / 2 / math.tan(HFOV / 2)
+        return math.atan((W / 2 - (x + w / 2)) / focal), self.cal[shape]["k"] * H / h
 
     def blobs(self, frame):
         """Every object-sized blob not touching the image edge: [(box, label or None, fill, height/width)]."""
@@ -143,14 +219,13 @@ class Detector:
     def find(self, frame, shape, blobs=None):
         """(bearing rad, +ve = left; distance m from the camera; box) of the biggest blob shaped like `shape`, or None.
         blobs: this frame's self.blobs(frame), if already computed (saves a second YOLO run)."""
-        c = self.cal.get(shape)
-        mine = [b for b in (self.blobs(frame) if blobs is None else blobs) if b[1] == shape] if c else []
+        H, W = frame.shape[:2]
+        mine = [b for b in (self.blobs(frame) if blobs is None else blobs) if b[1] == shape] if self.ready(shape) else []
         if not mine:
             return None
-        x, y, w, h = max(mine, key=lambda b: b[0][3])[0]
-        focal = frame.shape[1] / 2 / math.tan(HFOV / 2)
-        bearing = math.atan((frame.shape[1] / 2 - (x + w / 2)) / focal)
-        return bearing, c["k"] * frame.shape[0] / h, (x, y, w, h)
+        box = max(mine, key=lambda b: b[0][3])[0]
+        where = self.locate(shape, box, W, H)
+        return (*where, box) if where else None
 
     def learn_k(self, frames, shape):
         """Distance constant from the blob nearest the centre, CAL_DIST away: the median box height over `frames`
@@ -182,6 +257,20 @@ class YoloDetector(Detector):
         super().__init__(cal)
         self.model = model
 
+    def ready(self, shape):
+        return "ground" in self.cal or shape in self.cal
+
+    def locate(self, shape, box, W, H):
+        """With a ground calibration: from where the box's bottom edge meets the floor (same however the part is turned)."""
+        if "ground" not in self.cal:
+            return super().locate(shape, box, W, H)
+        x, y, w, h = box
+        p = floor_point(self.cal["ground"], x + w / 2, y + h, W, H)
+        if p is None:
+            return None
+        ahead, left = p[0] + HALF.get(shape, 0.015), p[1]
+        return math.atan2(left, ahead), math.hypot(ahead, left)
+
     def blobs(self, frame):
         H, W = frame.shape[:2]
         return [((x, y, w, h), name, conf, h / w) for name, conf, (x, y, w, h) in self.model(frame)
@@ -196,8 +285,9 @@ def draw(frame, det, blobs=None):
     for (x, y, w, h), label, fill, aspect in det.blobs(frame) if blobs is None else blobs:
         cv2.rectangle(frame, (x, y), (x + w, y + h), (0, 255, 0) if label else (0, 0, 255), 2)
         txt = f"{label or '?'} ({fill:.2f}, {aspect:.2f})"  # shape detector: fill, height/width; YOLO: confidence, height/width
-        if label in det.cal:
-            txt += f" {det.cal[label]['k'] * frame.shape[0] / h * 100:.0f} cm"
+        where = det.locate(label, (x, y, w, h), frame.shape[1], frame.shape[0]) if label and det.ready(label) else None
+        if where:
+            txt += f" {where[1] * 100:.0f} cm"
         cv2.putText(frame, txt, (x, max(14, y - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 2)
 
 
@@ -205,6 +295,13 @@ if __name__ == "__main__":
     src = sys.argv[sys.argv.index("--camera") + 1] if "--camera" in sys.argv else "csi"
     cam, det = open_camera(src), make_detector(sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else None)
     target = sys.argv[2] if sys.argv[1:2] == ["calibrate"] and len(sys.argv) > 2 else None
+    if target == "ground":
+        ground = calibrate_ground(cam)
+        if ground:
+            det.cal["ground"] = ground
+            json.dump(det.cal, open(CAL_FILE, "w"), indent=1)
+            print("saved")
+        sys.exit()
     while True:
         ok, frame = cam.read()
         if not ok:

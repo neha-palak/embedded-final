@@ -70,6 +70,7 @@ GRIPS = {
     # Dec 9 flat demo parts: lowest grip, 0.5 mm above the +30 deg shoulder limit (1.05 cm, fingertips on the floor)
     "lcd":      dict(height=0.011, aim=-0.015, close=60, why="LCD 16x2 lying flat, LONG SIDE POINTING AT THE ROBOT (side-on it is 80 mm, too wide): gripped across its 36 mm (missions 10/10)"),
     "matrix":   dict(height=0.011, aim=-0.02, close=55, why="8x8 LED matrix lying flat, square to the robot (turned 45 deg it is 45 mm, too wide): gripped across its 32 mm (missions 9/10)"),
+    "joystick": dict(height=0.0165, aim=-0.0175, close=52, why="KY-023 thumbstick module standing on its board, gripped across its 26 mm width (size guessed, box in the sim)"),
     # one-digit 7-segment (19x12.5x8 mm) tried in the sim: no closure holds it, too small and flat: recognise-only
 }
 

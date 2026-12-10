@@ -21,7 +21,7 @@ LAYOUT = {"ball": (0.5, 0.55), "cube": (0.6, -0.65), "cylinder": (-0.45, 0.6),
           "servo": (-0.6, -0.5), "motor": (0.1, 0.95), "sensor": (-0.95, 0.05),
           # flat parts the claw can only grip across their narrow side: placed facing the robot's approach (yaw deg =
           # direction from the start), as in the demo: LCD long side toward the robot, matrix square to it
-          "lcd": (0.15, -0.95, -81), "matrix": (-0.3, -0.9, -108)}
+          "lcd": (0.15, -0.95, -81), "matrix": (-0.3, -0.9, -108), "joystick": (0.9, 0.8, 42)}
 CTRL_EVERY = round(sim.DT / 0.002)  # brain at 20 Hz, physics at 500 Hz
 
 
