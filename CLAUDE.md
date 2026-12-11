@@ -70,7 +70,7 @@ Proven values (don't retune without a failing log): aim trim 3 cm (`main.CAM_Y`)
 - Run `python3 test_robot.py` after any change (about a minute). It checks pins, voice parsing, DOF limits, vision, grasps and
   full MuJoCo missions.
 - After changing arm measurements: update `scripts/arm.py`, run `python3 simulations/arm_sim.py`, then `test_robot.py`.
-- Sim outputs go to `simulations/outputs/` (git-ignored). Downloads and photos in the repo root are git-ignored on
+- Sim outputs and run logs go to `simulations/outputs/` (committed since Dec 11, to debug from the Mac). Downloads and photos in the repo root are git-ignored on
   purpose; the handoff PDF is committed under `docs/` (its ignore rule was turned off on Dec 8).
 - If `docs/PLAN.md` changes, regenerate `docs/PLAN.pdf` (Markdown → HTML → headless Chrome print).
 - Never commit or push without the user saying so.
