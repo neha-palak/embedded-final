@@ -38,6 +38,10 @@ SHAPES = {
     "lcd":      ('type="box" size="0.04 0.018 0.006"', 0.006, 0.035),
     "joystick": ('type="box" size="0.017 0.013 0.012"', 0.012, 0.012),  # KY-023 as a plain box
     "matrix":   ('type="box" size="0.016 0.016 0.004"', 0.004, 0.008),
+    # Dec 11 toys (Charizard's size is GUESSED: 30 x 30 x 40 mm, 20 g): measure and update
+    "duck":      ('type="box" size="0.015 0.0065 0.0175"', 0.0175, 0.02),  # stand-in for the head grip: 13 mm wide, 35 mm tall (measured Dec 11)
+    "bulbasaur": ('type="box" size="0.015 0.01125 0.0175"', 0.0175, 0.02),  # 22.5 mm wide, 35 mm tall (measured Dec 11; depth guessed)
+    "charizard": ('type="box" size="0.015 0.015 0.02"', 0.02, 0.02),
 }
 
 

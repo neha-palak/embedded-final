@@ -49,6 +49,7 @@ ARM_LEN = 0.17    # pivot (shoulder shaft centre) -> fingertips, measured Dec 10
 TIP = 0.066       # claw servo axle -> fingertips (guess)
 GRIP = 0.045      # claw servo axle -> middle of the fingers (guess)
 REACH = ARM_LEN - TIP + GRIP  # pivot -> middle of the fingers
+CLEAR = 0.0  # shoulder (rad) for the blind finish: arm level, claw ~8 cm up, so it passes over the part
 REST = math.radians(18)  # stowed while driving (Dec 10): forward, 18 deg below level, fingertips ~3 cm above the floor,
 #   below the camera's view (an arm pointing up blocks the lens; the servo only reaches 54 deg up anyway)
 
@@ -71,6 +72,10 @@ GRIPS = {
     "lcd":      dict(height=0.011, aim=-0.015, close=60, why="LCD 16x2 lying flat, LONG SIDE POINTING AT THE ROBOT (side-on it is 80 mm, too wide): gripped across its 36 mm (missions 10/10)"),
     "matrix":   dict(height=0.011, aim=-0.02, close=55, why="8x8 LED matrix lying flat, square to the robot (turned 45 deg it is 45 mm, too wide): gripped across its 32 mm (missions 9/10)"),
     "joystick": dict(height=0.0165, aim=-0.0175, close=52, why="KY-023 thumbstick module standing on its board, gripped across its 26 mm width (size guessed, box in the sim)"),
+    # Dec 11 toys (parts.pt): SIZES GUESSED (30 mm wide, 40 mm tall, soft): measure them and update arm_sim.SHAPES
+    "duck":      dict(height=0.0275, aim=-0.015, close=65, why="rubber duck (base 3 cm, 3.5 cm tall) FACING THE ROBOT, gripped by its 1-1.5 cm head: the 3 cm body leaves only 5 mm a side in the 4 cm claw"),
+    "bulbasaur": dict(height=0.019, aim=-0.015, close=62, why="Bulbasaur figure (3.5 cm tall, 2-2.5 cm wide, measured Dec 11), gripped across its body 2 cm up"),
+    "charizard": dict(height=0.021, aim=-0.01, close=58, why="Charizard figure, gripped across its body 2 cm up (size guessed)"),
     # one-digit 7-segment (19x12.5x8 mm) tried in the sim: no closure holds it, too small and flat: recognise-only
 }
 
@@ -96,9 +101,10 @@ def poses(shape):
     return {"rest": REST, "above": shoulder_at(h + 0.05), "grasp": shoulder_at(h), "lift": shoulder_at(h + 0.05)}
 
 
-def plan(shape, close=None):
+def plan(shape, close=None, start=REST):
     """Keyframes (t s, shoulder rad, claw closure rad) for one pick: swing over, lower, close, lift, hold 2 s."""
     p = poses(shape)
+    p["rest"] = start
     c = math.radians(GRIPS[shape]["close"] if close is None else close)
     return [(0, p["rest"], 0), (0.5, p["rest"], 0), (1.5, p["above"], 0), (2.5, p["grasp"], 0),
             (3.0, p["grasp"], c), (4.0, p["lift"], c), (6.0, p["lift"], c)]
@@ -124,7 +130,9 @@ SERVO_HZ = 200  # Jetson PWM pins can't go below ~195 Hz
 CAL = {"shoulder": (54, 1), "wrist_roll": (28.5, 1), "claw": (20, 1)}
 SPAN = {"shoulder": 180, "wrist_roll": 213.5, "claw": 180}  # servo degrees from PULSE_US[0] to PULSE_US[1]
 ROLL_HOLD = 0.0  # wrist roll (rad) for every pick: claw servo up, the fingers' orientation the grips were tuned for
-ROLL_DRIVE = math.radians(185)  # wrist roll in the default pose (driving, searching): claw servo down, out of the camera's view
+ROLL_DRIVE = ROLL_HOLD  # wrist roll in the default pose (driving, searching). Dec 11: the camera rides on the claw, so
+# drive at the pick angle: the wrist never turns, the view stays the same into the pick. (Was 185 deg = servo down = 2500 us,
+# to keep the claw servo out of the old fixed camera's view.)
 WRIST_TURN_S = 1.0  # time the wrist gets to turn between ROLL_DRIVE and ROLL_HOLD before the arm moves on
 PULSE_US = (500, 2500)  # pulse at each servo's 0 deg and SPAN; check the servo's datasheet
 OSC_HZ = 25e6  # PCA9685 clock. Many boards run a few % fast (~26-27 MHz): scope the pulse and adjust
@@ -225,18 +233,31 @@ class Arm:
         """Default pose (start-up, driving, panel's Default): arm at REST, claw servo down (camera clear), claw closed."""
         self.set(REST, math.radians(DOF["claw"][2][1]), ROLL_DRIVE)
 
-    def release(self):
-        """Drop what the claw holds: arm at REST with the claw servo still up, open the claw, then back to park()."""
+    def drop(self):
+        """Open the claw at REST (drops what it holds) and wait for it to open."""
         self.set(REST, 0)
         time.sleep(WRIST_TURN_S)
+
+    def release(self, back=None):
+        """Drop what the claw holds, back away (back(): drives the base ~15 cm back, so the closing claw doesn't grab
+        the part again), then the default pose."""
+        self.drop()
+        if back:
+            back()
         self.park()
 
-    def pick(self, shape):
+    def clear(self):
+        """Lift the claw over the part (REST -> CLEAR), claw servo turning up, before the blind finish."""
+        c = math.radians(DOF["claw"][2][1])
+        self.run([(0, REST, c), (0.8, CLEAR, c)])
+
+    def pick(self, shape, start=REST):
         """The gripper, indexed by shape: grip height, aim and closure all come from GRIPS[shape].
         First the wrist turns the claw servo up (arm still at REST, claw still closed), then the pick plan runs."""
-        self.set(REST, math.radians(DOF["claw"][2][1]))
-        time.sleep(WRIST_TURN_S)
-        self.run(plan(shape))
+        self.set(start, math.radians(DOF["claw"][2][1]))
+        if ROLL_DRIVE != ROLL_HOLD:
+            time.sleep(WRIST_TURN_S)
+        self.run(plan(shape, start=start))
 
 
 BACKEND_MSG = {"PCA9685": "servos on the PCA9685 board: they will move",

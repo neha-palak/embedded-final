@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs")  # videos and images go here
 import drive
 import arm
-from robot import Brain, OBJECTS
+from robot import Brain, BLIND_CMD, OBJECTS
 
 DT = 0.05          # s per control step (20 Hz, roughly a camera frame rate)
 VMAX = 0.30        # m/s track speed at 100% motor voltage; measure Monday and update
@@ -38,16 +38,19 @@ def detect(pose, obj, rng):
     return bearing + rng.gauss(0, NOISE_B), dist * (1 + rng.gauss(0, NOISE_D))  # range error grows with distance
 
 
-def run(target, seed=0, max_steps=1200):
+def run(target, seed=0, max_steps=1200, blind=False):
     rng = random.Random(seed)
     objs = {n: (rng.uniform(-1.2, 1.2), rng.uniform(-1.2, 1.2)) for n in OBJECTS}
     g = drive.FakeGPIO()
-    tracks, brain = drive.Tracks(g), Brain()
+    now = [0.0]  # s
+    speed = VMAX * BLIND_CMD * drive.MAX_DUTY / 100 if blind else None
+    tracks, brain = drive.Tracks(g), Brain(speed, lambda: now[0])
     for w in ("robot", target):
         brain.hear(w)
     x = y = th = 0.0
     path = [(x, y)]
     for step in range(max_steps):
+        now[0] = step * DT
         tracks.set(*brain.step(detect((x, y, th), objs[target], rng)))
         if brain.state == "DONE":
             break

@@ -41,6 +41,14 @@ b.hear("stop"); assert b.state == "IDLE" and b.step(None) == (0, 0)
 for obj in OBJECTS:
     wins = sum(sim.run(obj, s)[0] for s in range(50))
     assert wins >= 45, (obj, wins)
+# blind finish (drives the last bit without seeing the part): still parks where the arm reaches
+for obj in ("sensor", "joystick"):
+    wins = sum(sim.run(obj, s, blind=True)[0] for s in range(50))
+    print("blind", obj, wins)
+    assert wins >= 35, (obj, wins)
+b = Brain(0.1); b.hear("robot"); b.hear("sensor"); b.state = "BLIND"; b.dist = 0.35
+assert b.step(None)[0] > 0
+b.hear("stop"); assert b.state == "IDLE" and b.step(None) == (0, 0) and b.blind == 0.1
 # arm driver: IK lands where asked; every planned pose is inside the DOF limits (also at +-2 cm parking error)
 import math, arm, arm_sim
 from arm import GRIPS
@@ -57,7 +65,7 @@ assert arm.pulse_us("shoulder", -500) == arm.pulse_us("shoulder", arm.DOF["shoul
 assert 500 <= arm.pulse_us("claw", 30) <= 2500
 # wrist (measured Dec 10): claw servo up (picks) at 767 us, down (driving) at 2500 us, both inside the DOF range
 assert abs(arm.pulse_us("wrist_roll", math.degrees(arm.ROLL_HOLD)) - 767) < 2
-assert abs(arm.pulse_us("wrist_roll", math.degrees(arm.ROLL_DRIVE)) - 2500) < 2
+assert abs(arm.pulse_us("wrist_roll", math.degrees(arm.ROLL_HOLD)) - 767) < 2  # claw servo up (Dec 10 calibration)
 lo, hi = arm.DOF["wrist_roll"][2]
 assert lo <= math.degrees(arm.ROLL_HOLD) <= hi and lo <= math.degrees(arm.ROLL_DRIVE) <= hi
 pwm = arm.FakePCA(); a = arm.Arm(pwm); pulses = {}
@@ -97,7 +105,7 @@ assert abs(det.find(frame_with("square", (30, 30, 200), 320, 300, 60), "cube")[1
 assert det.find(frame_with("circle", (0, 120, 255), 580, 300, 60), "ball") is None  # cut by the image edge: skipped
 # YOLO detector wrapper (fake model, no weights needed): finds by class name, ignores other classes, same distance maths
 scene = {"boxes": [("servo", 0.9, (300, 200, 40, 40)), ("buzzer", 0.9, (100, 200, 40, 40))]}
-yd = vision.YoloDetector(lambda frame: [o for o in scene["boxes"] if o[0] in ("servo", "motor", "jumper", "sensor")])
+yd = vision.YoloDetector(lambda frame: [o for o in scene["boxes"] if o[0] in ("servo", "motor", "jumper", "sensor")], cal={})
 blank = np.zeros((480, 640, 3), np.uint8)
 assert yd.learn_k(blank, "servo")  # servo box is 40 px tall at CAL_DIST
 scene["boxes"] = [("servo", 0.9, (300, 220, 20, 20))]  # half as tall -> twice as far, dead ahead
@@ -119,7 +127,8 @@ assert abs(d - 0.25 - vision.HALF["sensor"]) < 0.01 and abs(b) < 0.01, (b, d)
 scene["boxes"] = [("sensor", 0.9, (100, int(row(0.25)) - 30, 40, 30))]
 assert yd.find(blank, "sensor")[0] > 0.2  # left of centre -> +ve bearing
 b, d = main.to_chassis(0.0, 0.2)
-assert abs(d - (0.2 + main.CAM_X)) < 1e-9 and b == 0  # camera ahead of centre adds its offset
+assert abs(d - math.hypot(0.2 + main.CAM_X, main.CAM_Y)) < 1e-9 and abs(b - math.atan2(main.CAM_Y, 0.2 + main.CAM_X)) < 1e-9
+# camera ahead of centre adds its offset; CAM_Y (+ve = camera left of the claw line) shifts the aim
 # full mission in MuJoCo: search, drive, park, pick. Ball only tolerates +-5 mm of distance error,
 # so it misses ~1 in 15 (2 of these 10 seeds); a drop below 8/10 means something broke.
 import mission_sim

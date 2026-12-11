@@ -54,7 +54,7 @@ if __name__ == "__main__":
     name = sys.argv[1]
     folder, floor = os.path.join(ROOT, name), os.path.join(ROOT, "floor")
     os.makedirs(folder, exist_ok=True); os.makedirs(floor, exist_ok=True)
-    cam, bg, line, auto, saved, still, last, prev = vision.open_camera(), None, 120, False, [], 0, None, None
+    cam, bg, line, auto, saved, still, last, prev = vision.open_camera(sys.argv[sys.argv.index("--camera") + 1] if "--camera" in sys.argv else "csi"), None, 120, False, [], 0, None, None
     total = len([f for f in os.listdir(folder) if f.endswith(".jpg")])
     while True:
         ok, frame = cam.read()

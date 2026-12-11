@@ -18,7 +18,7 @@ the same colour as the floor, objects fully in view (blobs touching the image ed
 camera tilted down so the top of the frame (HORIZON) is ignored. Thresholds below are tunable: the live
 view prints each blob's fill and height/width so you can see why one is called a ball or a cube.
 """
-import json, math, os, sys
+import json, math, os, sys, time
 
 import cv2
 import numpy as np
@@ -57,7 +57,47 @@ def open_camera(src="csi"):
     cam = cv2.VideoCapture(int(src))
     cam.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
     cam.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-    return cam
+    return Latest(cam)
+
+
+class Latest:
+    """USB camera that always hands out its newest frame. OpenCV queues frames, and a loop slower than the camera's
+    30 fps (detector + drawing: ~9 Hz) then reads old ones: the console log of Dec 11 showed the picture ~0.4 s behind
+    the gyro, so every turn overshot. A thread keeps reading; read() waits for a frame it hasn't returned yet."""
+
+    def __init__(self, cam):
+        import threading
+        self.cam, self.frame, self.n, self.seen, self.alive = cam, None, 0, 0, cam.isOpened()
+        self.new = threading.Condition()
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def _loop(self):
+        while self.alive:
+            ok, frame = self.cam.read()
+            if not ok:
+                time.sleep(0.01)
+                continue
+            with self.new:
+                self.frame, self.n = frame, self.n + 1
+                self.new.notify_all()
+
+    def read(self):
+        with self.new:
+            if self.new.wait_for(lambda: self.n != self.seen, timeout=1.0):
+                self.seen = self.n
+                return True, self.frame
+        return False, None
+
+    def isOpened(self):
+        return self.cam.isOpened()
+
+    def release(self):
+        self.alive = False
+        time.sleep(0.05)
+        self.cam.release()
+
+    def __getattr__(self, name):  # get / set and the rest go straight to the camera
+        return getattr(self.cam, name)
 
 
 def _lab_distance(frame, lab):
@@ -84,31 +124,58 @@ def learn_floor(frame):
 RUNTIME = {"Ultrasonic_Sensor": "sensor", "Wire": "jumper", "Breadboard": "breadboard", "Button": "button",
            "LCD": "lcd", "LED": "led", "LED_Matrix": "matrix", "Number_LED": "number led", "Remote": "remote",
            "Resistor": "resistor",
-           "sensor": "sensor", "motor": "motor", "lcd": "lcd", "joystick": "joystick", "matrix": "matrix"}  # parts.pt
-CONF = 0.4  # YOLO detections below this confidence are ignored
+           "sensor": "sensor", "motor": "motor", "lcd": "lcd", "joystick": "joystick", "matrix": "matrix",
+           # parts.pt (Dec 11, trained on the Mac): toys instead of lab parts
+           "duck": "duck", "bulbasaur": "bulbasaur", "charizard": "charizard", "chikorita": "chikorita"}
+CONF = 0.25  # YOLO detections below this confidence are ignored (0.4 until Dec 11: the claw camera shakes while
+#              driving and the sensor's confidence drops; only the chased target's label is used, so false hits matter less)
+
+# per part, for the robot's own decisions (what it chases, and the after-pick check); the picture still labels
+# anything above CONF. duck: parts.pt calls Bulbasaur and other things "duck" (~1000 duck photos to ~100)
+MIN_CONF = {"duck": 0.7}
+
+
+def overlap(a, b):
+    """IoU of two (x, y, w, h) boxes."""
+    w = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+    h = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    inter = max(0, w) * max(0, h)
+    return inter / (a[2] * a[3] + b[2] * b[3] - inter or 1)
+
+
+def best_label(dets):
+    """One label per object: of boxes that mostly cover each other, keep the most confident."""
+    kept = []
+    for d in sorted(dets, key=lambda d: -d[1]):
+        if all(overlap(d[2], k[2]) < 0.5 for k in kept):
+            kept.append(d)
+    return kept
 
 
 def load_yolo(path):
-    """Trained YOLO weights -> function(frame) -> [(robot name, confidence, (x, y, w, h))] for the RUNTIME classes."""
+    """Trained YOLO weights -> function(frame) -> [(robot name, confidence, (x, y, w, h))] for the RUNTIME classes.
+    Several files, comma-separated (parts.pt,best.pt): each runs on every frame (slower) and best_label merges them."""
     from ultralytics import YOLO  # pip install ultralytics (on the Jetson, JetPack's PyTorch wheel first)
-    model = YOLO(path)
+    models = [YOLO(p) for p in path.split(",")]
 
     def run(frame):
-        res = model.predict(frame, conf=CONF, verbose=False)[0]
         out = []
-        for b in res.boxes:
-            name = RUNTIME.get(res.names[int(b.cls)])
-            if name:
-                x0, y0, x1, y1 = (int(v) for v in b.xyxy[0])
-                out.append((name, float(b.conf), (x0, y0, x1 - x0, y1 - y0)))
-        return out
+        for model in models:
+            res = model.predict(frame, conf=CONF, verbose=False)[0]
+            for b in res.boxes:
+                name = RUNTIME.get(res.names[int(b.cls)])
+                if name:
+                    x0, y0, x1, y1 = (int(v) for v in b.xyxy[0])
+                    out.append((name, float(b.conf), (x0, y0, x1 - x0, y1 - y0)))
+        return best_label(out)
     return run
 
 
 # Ground calibration: where on the floor a pixel is. Clicked at these distances (m) from the floor point under the lens.
 GROUND_AT = (0.12, 0.15, 0.20, 0.30, 0.45, 0.60)
 # m: near edge of the part -> its middle, as it lies for a pick (half its length toward the robot, arm_sim.SHAPES)
-HALF = {"sensor": 0.0225, "motor": 0.035, "lcd": 0.04, "matrix": 0.016, "joystick": 0.017, "servo": 0.01125}
+HALF = {"sensor": 0.0225, "motor": 0.035, "lcd": 0.04, "matrix": 0.016, "joystick": 0.017, "servo": 0.01125,
+        "duck": 0.015, "bulbasaur": 0.015, "charizard": 0.015}  # toys: guessed, half their depth
 
 
 def floor_point(ground, u, v, W, H):
@@ -259,6 +326,10 @@ class YoloDetector(Detector):
 
     def ready(self, shape):
         return "ground" in self.cal or shape in self.cal
+
+    def find(self, frame, shape, blobs=None):
+        blobs = self.blobs(frame) if blobs is None else blobs
+        return super().find(frame, shape, [b for b in blobs if b[2] >= MIN_CONF.get(shape, 0)])
 
     def locate(self, shape, box, W, H):
         """With a ground calibration: from where the box's bottom edge meets the floor (same however the part is turned)."""
