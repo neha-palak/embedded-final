@@ -3,6 +3,8 @@
 ~/envs/robot/bin/python training/train_parts.py            # -> parts.pt in the repo root (best.pt is left alone)
 Photos: 1 in 5 is held out to score the model. The rest are used as they are and also cut out and pasted, at random
 sizes and spots, on photos of the bare floor, with the "other" parts pasted unboxed so the model learns to ignore them.
+Downloaded images in robot_photos/web/ (training/figurines.py) are added as they are; they also score a class that has
+no teach.py photos yet (that score says nothing about the robot camera).
 """
 import glob, os, random, shutil, sys
 
@@ -12,6 +14,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEACH = os.path.join(HERE, "..", "robot_photos", "teach")
 DATA = os.path.join(HERE, "data_parts")
+WEB = os.path.join(HERE, "..", "robot_photos", "web")
 opt = lambda n, d: int(sys.argv[sys.argv.index(n) + 1]) if n in sys.argv else d
 
 
@@ -53,13 +56,16 @@ def build(n_synth):
     shutil.rmtree(DATA, ignore_errors=True)
     for sp in ("train", "val"):
         os.makedirs(os.path.join(DATA, sp, "images")); os.makedirs(os.path.join(DATA, sp, "labels"))
-    photos = {d: sorted(glob.glob(os.path.join(TEACH, d, "*.jpg"))) for d in sorted(os.listdir(TEACH))}
+    photos = {d: sorted(glob.glob(os.path.join(TEACH, d, "*.jpg"))) for d in (sorted(os.listdir(TEACH)) if os.path.isdir(TEACH) else [])}
     floors, other = photos.pop("floor", []), [cut(j) for j in photos.pop("other", [])]
     photos = {d: js for d, js in photos.items() if js}
-    if not photos or not floors:
+    web = {os.path.basename(d): sorted(j for j in glob.glob(os.path.join(d, "*")) if not j.endswith(".txt"))
+           for d in glob.glob(os.path.join(WEB, "*"))}
+    if not web and (not photos or not floors):
         sys.exit("no photos yet: run scripts/teach.py first")
-    names = sorted(photos)
-    print({d: len(js) for d, js in photos.items()}, f"{len(floors)} floors, {len(other)} other")
+    names = sorted(set(photos) | set(web))
+    print({d: len(js) for d, js in photos.items()}, f"{len(floors)} floors, {len(other)} other,",
+          "web", {d: len(js) for d, js in web.items()})
     cuts = {}
 
     def save(sp, stem, img, rows):
@@ -68,7 +74,12 @@ def build(n_synth):
             f.writelines(f"{c} {t}\n" for c, t in rows)
 
     for c, d in enumerate(names):
-        for i, j in enumerate(photos[d]):
+        for i, j in enumerate(web.get(d, [])):
+            with open(os.path.splitext(j)[0] + ".txt") as f:
+                rows = [(c, t) for t in f.read().splitlines()]
+            sp = "val" if i % 5 == 4 and d not in photos else "train"
+            save(sp, os.path.basename(os.path.splitext(j)[0]), cv2.imread(j), rows)
+        for i, j in enumerate(photos.get(d, [])):
             rows, stem, img = [(c, open(j[:-4] + ".txt").read().strip())], os.path.basename(j)[:-4], cv2.imread(j)
             if i % 5 == 4:
                 save("val", stem, img, rows)
@@ -79,14 +90,14 @@ def build(n_synth):
     for k, j in enumerate(floors):  # bare floor: nothing to find
         save("train", f"floor{k}", cv2.imread(j), [])
     bases = [cv2.imread(j) for j in floors]
-    for n in range(n_synth):
+    for n in range(n_synth if bases and cuts else 0):
         img, taken, rows = rng.choice(bases).copy(), [], []
         if rng.random() < 0.5:
             img = img[:, ::-1].copy()
         for _ in range(rng.randint(0, 3) if other else 0):
             b = paste(img, rng.choice(other), taken, rng)
             taken += [b] if b else []
-        for d in rng.sample(names, rng.randint(0 if n % 8 == 0 else 1, len(names))):
+        for d in rng.sample(sorted(cuts), rng.randint(0 if n % 8 == 0 else 1, len(cuts))):
             b = paste(img, rng.choice(cuts[d]), taken, rng)
             if b:
                 taken.append(b)
@@ -102,9 +113,11 @@ if __name__ == "__main__":
     build(opt("--synth", 900))
     if "--build-only" not in sys.argv:
         from ultralytics import YOLO
+        import torch
         model = YOLO(os.path.join(HERE, "..", "best.pt"))  # starts from what it already knows about lab parts
         # freeze=10: keep the backbone, so a few dozen photos can't wreck it and training is fast
         model.train(data=os.path.join(DATA, "data.yaml"), epochs=opt("--epochs", 25), imgsz=640, batch=8, freeze=10,
+                    device=0 if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu",
                     workers=2, plots=False, close_mosaic=5, project=os.path.join(HERE, "runs"), name="parts", exist_ok=True)
         out = os.path.abspath(os.path.join(HERE, "..", "parts.pt"))
         shutil.copy(model.trainer.best, out)
